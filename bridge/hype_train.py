@@ -1,7 +1,7 @@
 """Rainbow tunics while a Twitch hype train runs.
 
 While a train is active a thread cycles the hue and writes the three tunic colors through Core.apply to the
-game that is connected (RetroArch, Sail/SoH or Azahar), at most MAX_WRITES_PER_SECOND times a second (the loop
+game that is connected (RetroArch, Sail/SoH, Azahar or Project64), at most MAX_WRITES_PER_SECOND times a second (the loop
 wakes WRITE_HZ times a second and the next write only starts after the previous one returned, so a slow game
 is never flooded). When the train ends, the EventSub session is lost or the setting is turned off, the colors
 from before the train come back; then the latest command that chat, channel points, bits or a tip sent during
