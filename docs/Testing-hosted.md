@@ -123,7 +123,7 @@ GitHub Pages cannot send headers, so `tools/build_pages.py` writes a `<meta http
 
 ## Deploy safety
 The workflows pin every Action to a commit SHA, give each job only the permissions it needs, and deploy Pages only from `main` (on a push to `main` or a manual run there; deploys run one at a time, and a pull request build never cancels or delays one). These repo settings cannot be set from the repo; the maintainer sets them by hand:
-1. **Environment `github-pages`** (Settings → Environments): add a required reviewer, and limit deployment branches to `main`.
-2. **Branch protection or a ruleset on `main`** (Settings → Rules): require a pull request, block force-pushes, block deletion.
+1. **Environment `github-pages`** (Settings → Environments): limit deployment branches to `main`, and set no required reviewer (a reviewer would make every automatic publish after a merge wait for a manual approval).
+2. **Branch protection or a ruleset on `main`** (Settings → Rules): require a pull request, block force-pushes, block deletion, and require the status checks, including `hosted picker (Chromium)` (the e2e workflow). A merge publishes the site, so a failing browser test must block the merge.
 3. **2FA or a passkey** on the account, and on any organization that owns the repo.
 4. **Optional:** Settings → Actions → General → allow only actions from GitHub, verified creators, or pinned SHAs.
