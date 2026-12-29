@@ -4,7 +4,7 @@ The picker can be published as a static site on GitHub Pages (`https://tunic-tun
 
 ## Build and publish
 - `python tools/build_pages.py` builds the site into `_site/` (only `index.html`, the JS files and `vendor/`; the models are embedded in `app3d.js`). It prints file sizes and fails on a remote (CDN) URL, a missing file, or a file over 20 MiB / site over 40 MiB.
-- The `pages` workflow ([`.github/workflows/pages.yml`](../.github/workflows/pages.yml)) runs that build on pull requests. It deploys only when the maintainer starts it by hand: **Actions → pages → Run workflow**. (One-time: Settings → Pages → Source: GitHub Actions.)
+- The `pages` workflow ([`.github/workflows/pages.yml`](../.github/workflows/pages.yml)) runs that build on pull requests. A merge (push) to `main` that touches the site (the page files, `vendor/`, the build script or its test, or the workflow itself) runs the same build and test again and then publishes the site; nothing else deploys, and no pull request or other branch ever does. **Actions → pages → Run workflow** on `main` re-publishes by hand. (One-time: Settings → Pages → Source: GitHub Actions.) There is no manual publish step after the merge: the last check happens in the pull request, through the automated checks and the manual [checklist](#test-checklist-maintainer) below, tested with the local https setup before merging.
 
 ## Automated browser test
 `tests/e2e/hosted_picker.py` runs most of the checklist below in headless Chromium, on every push and pull request ([`.github/workflows/e2e.yml`](../.github/workflows/e2e.yml)). No game is needed: a real bridge process talks to a fake RetroArch and a fake Ship of Harkinian.
@@ -92,11 +92,11 @@ Players' view of this is in [Getting started](Getting-started.md#browsers-and-th
 7. The **Twitch chat** panel (tick Live) does not work from the hosted page, by design: the bridge refuses `/twitch/*` and `/chat/*` to any page that is not on this computer. The panel shows one line instead: it works from the local picker (`Start.bat` or Docker, `http://localhost:8812`). `curl -i http://127.0.0.1:8814/chat/config -H "Origin: https://tunic-tuner.github.io"` answers `403`. The same goes for a wrong `Host` (`-H "Host: evil.example"`).
 8. Reset the permission (lock icon → Site settings → Apps on device) between runs to see the prompt again.
 
-### 2. Optional: a real Pages deploy
-1. One-time, in the `tunic-tuner/tunic-tuner` repo: **Settings → Pages → Source: GitHub Actions**. Then **Actions → pages → Run workflow** once (from `main`; the deploy job only runs there) to publish the site.
+### 2. After the merge: the live site
+1. One-time, in the `tunic-tuner/tunic-tuner` repo: **Settings → Pages → Source: GitHub Actions**. After that, a merge to `main` that changes the site publishes it by itself (**Actions → pages → Run workflow** on `main` publishes again if needed). Do part 1 above on the pull request before merging; this part is only a look at the result.
 2. The checklist URL is `https://tunic-tuner.github.io/tunic-tuner/index.html?mode=3d`. Open it in each browser, with the Bridge app running (no extra origin needed: the hosted origin is built in). Repeat steps 3-6 above.
-3. A run on another branch builds the site and stops. To try a branch for real, use the local https test server instead.
-4. Remember the deploy is public; run it only when you want the site live.
+3. A pull request or a run on another branch builds the site and stops. To try a branch for real, use the local https test server instead.
+4. Remember the deploy is public: whatever is merged to `main` and touches the site goes live.
 
 ## What to check (summary)
 0. The hosted page can change colors and read the game status; the Twitch panel says to use the local picker.
@@ -122,7 +122,7 @@ GitHub Pages cannot send headers, so `tools/build_pages.py` writes a `<meta http
 - **Browser check:** `tests/e2e/hosted_picker.py` checks the served page has the meta tags and that no CSP violation shows in the console while the picker loads and Live talks to the bridge.
 
 ## Deploy safety
-The workflows pin every Action to a commit SHA, give each job only the permissions it needs, and deploy Pages only from `main`. These repo settings cannot be set from the repo; the maintainer sets them by hand:
+The workflows pin every Action to a commit SHA, give each job only the permissions it needs, and deploy Pages only from `main` (on a push to `main` or a manual run there; deploys run one at a time, and a pull request build never cancels or delays one). These repo settings cannot be set from the repo; the maintainer sets them by hand:
 1. **Environment `github-pages`** (Settings → Environments): add a required reviewer, and limit deployment branches to `main`.
 2. **Branch protection or a ruleset on `main`** (Settings → Rules): require a pull request, block force-pushes, block deletion.
 3. **2FA or a passkey** on the account, and on any organization that owns the repo.
