@@ -1,6 +1,8 @@
 # Hosted picker (issue #145). Pull requests build and check the static site only.
-# Publishing to GitHub Pages is manual: Actions -> pages -> Run workflow (the
-# maintainer's step, and only from main; needs Settings -> Pages -> Source: "GitHub Actions" once).
+# A push to main that changes the site (the path list below) publishes it to GitHub Pages
+# after the same build and tests pass; "Run workflow" on main re-publishes by hand.
+# Never a pull request or another branch: the upload and deploy steps need ref main.
+# Needs Settings -> Pages -> Source: "GitHub Actions" once.
 name: pages
 
 on:
@@ -18,15 +20,29 @@ on:
       - 'cosmetics.js'
       - 'vendor/**'
       - 'tools/build_pages.py'
+      - 'tools/test_build_pages.py'
+      - '.github/workflows/pages.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'index.html'
+      - 'picker.css'
+      - 'picker.js'
+      - 'export_ui.js'
+      - 'live_ui.js'
+      - 'apply_ui.js'
+      - 'app3d.js'
+      - 'chat.js'
+      - 'chat_logic.js'
+      - 'cosmetics.js'
+      - 'vendor/**'
+      - 'tools/build_pages.py'
+      - 'tools/test_build_pages.py'
       - '.github/workflows/pages.yml'
   workflow_dispatch:
 
 permissions:
   contents: read
-
-concurrency:
-  group: pages
-  cancel-in-progress: false
 
 jobs:
   build:
@@ -43,14 +59,20 @@ jobs:
       # remote (CDN) URL, a missing file or a file/site over the size limits.
       - run: python tools/build_pages.py --out _site
       - run: python -m unittest tools.test_build_pages
-      - if: github.event_name == 'workflow_dispatch'
+      - if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
         uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with:
           path: _site
 
   deploy:
-    # Deploys only from main; a manual run on another branch builds but stops here.
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    # Only a push to main or a manual run on main; a pull request or a manual run on another
+    # branch builds but stops here. The concurrency group is on this job only, so a pull
+    # request build can never cancel or hold up a deploy; deploys queue one at a time and
+    # a running one is never cancelled.
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    concurrency:
+      group: pages
+      cancel-in-progress: false
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 5
