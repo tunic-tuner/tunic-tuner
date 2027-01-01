@@ -24,6 +24,8 @@ The live part stopped because the game did not boot on the test PC: every launch
 
 Not yet confirmed: that both work with the monitor on. No launch or setting change was made during this check.
 
+A rerun waited for the display from 2026-12-31 20:45 to 2027-01-01 08:48, checking every 5 minutes. All 145 checks found no monitor present and a `vulkaninfo --summary` with `ERROR` lines, so the theory is still unconfirmed and the live check below was not run. Lichii was not launched and no setting was changed. The verdict stays NO-GO.
+
 ## Tested builds
 
 | What | Version |
