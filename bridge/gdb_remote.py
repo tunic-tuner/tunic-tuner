@@ -7,7 +7,7 @@ import re
 import socket
 
 __all__ = ['GdbError', 'GdbTimeout', 'GdbProtocolError', 'GdbRemoteError', 'GdbRemote',
-           'parse_info', 'module_base', 'escape', 'unescape', 'checksum', 'frame']
+           'GAME_MODULE', 'parse_info', 'module_base', 'escape', 'unescape', 'checksum', 'frame']
 
 
 class GdbError(Exception):
@@ -73,6 +73,12 @@ _MODULE = re.compile(r'^\s*(0x[0-9a-fA-F]+)\s*-\s*(0x[0-9a-fA-F]+)\s+(\S.*?)\s*$
 _RANGE = re.compile(r'^\s*(Alias|Heap|Aslr|Stack):\s*(0x[0-9a-fA-F]+)\s*-\s*(0x[0-9a-fA-F]+)')
 
 
+# The Remake's own code module. The real game does not call it `main`: `get info` lists nnrtld, Owl.nss,
+# movie and nnSdk. Named explicitly rather than guessed as "the one that isn't an SDK module", so an
+# unknown module can never be picked by mistake: if the name is missing, the lookup fails and says what is there.
+GAME_MODULE = 'Owl.nss'
+
+
 def parse_info(text):
     """Parse `qRcmd get info`: {'modules': {name: (start, end)}, 'regions': {'Heap': (start, end), ...}}."""
     modules, regions, in_modules = {}, {}, False
@@ -88,7 +94,7 @@ def parse_info(text):
     return {'modules': modules, 'regions': regions}
 
 
-def module_base(text, name='main'):
+def module_base(text, name=GAME_MODULE):
     """Load address of a module in `get info` output; GdbError if it isn't listed (game not loaded yet)."""
     mods = parse_info(text)['modules']
     if name not in mods:
@@ -283,5 +289,6 @@ class GdbRemote:
     def info(self):
         return parse_info(self.monitor('get info'))
 
-    def main_base(self):
-        return module_base(self.monitor('get info'), 'main')
+    def main_base(self, name=GAME_MODULE):
+        """Load address of the game's main module; pass `name` for another build or game."""
+        return module_base(self.monitor('get info'), name)
