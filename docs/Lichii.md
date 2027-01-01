@@ -14,7 +14,14 @@ Don't build the `lichii` output yet. Reading and writing the game's memory looks
 | Survives scene loads, age change, restart | **Not tested.** |
 | Live write with a screenshot | **Not done.** |
 
-The live part stopped because the game did not boot on the test PC: every launch (`-g`, `eden-cli`, the Play button) ended in `Vulkan initialization failed with error: VK_ERROR_UNKNOWN`. It failed the same way with the GDB stub off, so the stub is not the cause. The cause is unknown; the game had last run on 2026-12-02, and the PC had restarted since.
+The live part stopped because the game did not boot on the test PC: every launch (`-g`, `eden-cli`, the Play button) ended in `Vulkan initialization failed with error: VK_ERROR_UNKNOWN`. It failed the same way with the GDB stub off, so the stub is not the cause.
+
+**Likely cause: the monitor was off.** Checked later the same day:
+
+- Windows reported no monitor present (the screen had been removed that morning).
+- `vulkaninfo --summary`, which has nothing to do with Lichii, failed the same way: `vkGetPhysicalDeviceSurfaceCapabilitiesKHR failed with ERROR_UNKNOWN`. It still failed with every Vulkan overlay layer disabled.
+
+Not yet confirmed: that both work with the monitor on. Before a live check, run `vulkaninfo --summary` and expect no `ERROR` line.
 
 ## Tested builds
 
@@ -68,7 +75,7 @@ Two candidates for a live write, both untested:
 
 ## The live check that is left
 
-1. Get the game booting again on the test PC.
+1. Turn the monitor on and check that the game boots (see the verdict above).
 2. Turn the stub on, press Play, connect, send `c`, and check that `get info` answers and a read of `main` works while the game runs.
 3. With Link on screen in the Kokiri tunic, search the heap for the material parameter blocks (for `Mt_Vest`, the values above in order).
 4. Write one white `vec4` at a time to a strong color and take a screenshot, until the tunic changes or all are ruled out.
