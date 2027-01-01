@@ -74,6 +74,18 @@ Two candidates for a live write, both untested:
 1. **A material color multiplier.** If one of the white parameters multiplies the albedo and the game copies changes to the GPU every frame, writing three floats recolors the material. Floats above 1 could reach hues the green texture doesn't have, but the whole material changes, trim included.
 2. **Rewriting the texture in memory.** The textures are ASTC compressed, so the output would need its own re-encoding, and whether Lichii picks up the change has to be checked.
 
+## The client: `bridge/gdb_remote.py`
+
+A small GDB remote-protocol client for the stub above. Nothing in the bridge, the CLI or the picker uses it yet; it is the groundwork for a `lichii` output, whichever way the tunic write ends up working. It has no dependencies (standard library only).
+
+- **Connect and resume:** `GdbRemote(host, port, timeout).connect()` asks `qSupported`, switches to no-ack mode when the stub offers `QStartNoAckMode` (build 457 does), then sends `c` at once, because connecting pauses the game. `resume=False` leaves it paused.
+- **Memory:** `read_memory(addr, n)` and `write_memory(addr, data)` split into `m` / `M` packets (up to 2048 bytes each, within the stub's `PacketSize`; `chunk=` overrides). They do not stop the game. `stop_for_write=True` sends an interrupt (0x03) before a write and `c` after it, for a stub that needs the game stopped.
+- **Monitor:** `monitor("get info")` sends `qRcmd` (hex on the wire) and returns the text. Lichii answers with one hex packet; streamed `O` packets ended by `OK` also work. `main_base()` returns the load address of `main` from it, and `info()` returns all modules and the heap, Alias, Aslr and Stack ranges. Read the base again after every launch.
+- **Framing:** checksums over the escaped bytes, `}` escapes for `}` `#` `$` `*`, `+` / `-` acks with a resend on `-`, and stop replies (`T05…`) that arrive while waiting for an answer are set aside in `stops`. Lichii's stub does not unescape what it receives, which is harmless because the client only sends hex.
+- **Errors:** `GdbTimeout`, `GdbProtocolError` (garbage or a closed connection), `GdbRemoteError` (an `Exx` reply, such as an unmapped address); all are a `GdbError`. `close()` is safe to repeat.
+
+It is tested against a fake stub in [tools/test_gdb_remote.py](../tools/test_gdb_remote.py) (`python3 -m unittest discover -p "test_*.py"`). **Not yet run against a real Lichii**; the live check below does that.
+
 ## The live check that is left
 
 Still open. To resume:
