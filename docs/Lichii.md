@@ -1,20 +1,66 @@
 # Lichii (OoT Remake): live tunic research
 
-Can the bridge set the Remake's tunic color while the game runs in [Lichii](https://github.com/zortos293/Lichii)? This page records the research and the live check of 2027-01-01. **There is no Lichii output**: the Remake stays preview only (see [Live update](Live-update.md)).
+Can the bridge set the Remake's tunic color while the game runs in [Lichii](https://github.com/zortos293/Lichii)? This page records the research and the two live checks of 2027-01-01. There is no Lichii output yet: the Remake is still preview only (see [Live update](Live-update.md)).
 
-## Verdict: NO-GO
+## Verdict: GO by writing textures (GO-B)
 
-Don't build the `lichii` output. Reading and writing the running game's memory works, but **writing Link's material values changed nothing on screen**, and no other value that holds the tunic color is known.
+**Writing Link's tunic textures in the running game recolors him at once.** No rebuild, pause or restart is needed, and it holds through tunic swaps. Writing his material values does not work.
 
 | Question | State |
 | --- | --- |
-| Can a program read and write guest memory? | **Yes**, proven live over the GDB stub, with the game running. |
-| Is there a color value to write? | **None found.** No per-tunic RGB exists, and the material values found in memory have no visible effect. |
-| Address or pointer chain | **None**: there is nothing to point at. |
-| Survives scene loads, age change, restart | **Not tested** (nothing to keep). |
-| Live write with a screenshot | **Done**: the tunic stayed green. |
+| Can a program read and write guest memory? | **Yes**, over the GDB stub, with the game running. |
+| Recolor through material values | **No.** They are read when something is loaded, and they are not what colors Link's tunic. |
+| Recolor through texture memory | **Yes** (adult Link, Kokiri tunic; part of the Goron tunic). |
+| Survives a tunic swap | **Yes** for textures. |
+| Still to solve before building `lichii` | [Finding the textures, and a recolor that keeps detail](#what-a-real-lichii-output-still-needs). |
 
-## The live check (2027-01-01)
+## Texture memory (second live check)
+
+Adult Link, Lichii build 457, the GDB stub on.
+
+- The game keeps its textures in guest memory on the heap, as the raw (block-linear) data of the `.bntx` file, mips included. Searching for the first 64 bytes of a texture from the package finds it, and comparing the whole of it against the file confirms it.
+- Every block was overwritten with one solid-color block, so the layout does not matter. The block is a void-extent block for ASTC (`FC FD FF FF FF FF FF FF` then R, G, B, A as 16-bit values; [Khronos spec](https://registry.khronos.org/DataFormat/specs/1.3/dataformat.1.3.html#ASTC); [tools/astc.cjs](../tools/astc.cjs) decodes the red one to `255,0,0,255`), and two equal 565 endpoints for BC1/BC3.
+- **The change showed on the next screenshot**, on the Equipment screen and in the world. No rebuild was needed.
+- It stayed through a Kokiri → Goron → Kokiri swap.
+- All writes were undone from saved copies before closing.
+
+| Texture | Format | Size, bytes | Write time | Seen at | What turned |
+| --- | --- | --- | --- | --- | --- |
+| `Mt_Vest_Player_Adult_Alb` | ASTC 8x8, 1536² | 790,016 | 0.69 s | `0x21daa58e00` | The over-tunic (vest) |
+| `Angin_Tile_A_Alb` | BC3, 512² | 351,744 | 0.32 s | `0x21d96cf200` | Sleeves, skirt, hat |
+| `Mt_Angin_Acs_Player_Adult_Alb` | BC1, 768² | 396,288 | not written | `0x21d9725200` | (probably the green trim) |
+| `Mt_Inner_…_Goron_Alb`, `Mt_Leater_Upper_…_Goron_Alb`, `Mt_HoodAcs_…_Goron_Alb` | ASTC | 125,952-264,704 | 0.1-0.3 s | 2-3 copies each | Goron shirt, legs, belt and strap |
+| `Mt_Angin_Armor_Adult_Goron_Alb` | ASTC 8x6, 1024² | 486,400 | 0.4 s | `0x1333712000`, `0x21e596b800`, `0x21ed1fc600` | **Nothing visible** |
+| `Mt_Vest_Armor_Adult_Goron_Alb` | ASTC 8x6, 1536² | 1,051,136 | 0.9 s | `0x1333a92000`, `0x21ece26600` | **Nothing visible** |
+
+- The heap started at `0x2106400000` in this run. Addresses are from one launch; do not hard-code them.
+- Child Link's textures and the Zora tunic's were not in memory (neither was being worn), so their addresses are unknown. Goron textures appeared when the tunic was equipped.
+- Why the Goron vest and over-tunic did not change is not known; the copy being drawn may be one the search did not match.
+
+Lichii's source agrees with the result: the stub's `M` packet calls `Memory::WriteBlock`, which reports the write to the GPU (`HandleRasterizerWrite` → `OnCPUWrite`), so the texture cache uploads the texture again ([memory.cpp](https://github.com/zortos293/Lichii/blob/build-457/src/core/memory.cpp), [gdbstub.cpp](https://github.com/zortos293/Lichii/blob/build-457/src/core/debugger/gdbstub.cpp)).
+
+## Material values (rebuild test)
+
+Red was written into the white `vec4`s of every match of Link's `Mt_Vest` / `Mt_Cloth` (child) and `Mt_Vest` / `Mt_Angin` (adult) material data, about 48,000 values, and left there while the game was made to rebuild things.
+
+| Rebuild | Link's tunic | Anything else |
+| --- | --- | --- |
+| Kokiri → Goron → Kokiri on the Equipment screen | Green | A few fresh, unchanged material copies appeared. |
+| Walk into a loading zone (also with the fresh copies reddened) | Green | Nothing noticed. |
+| Load a save (System → Load) | Green | **The road turned red.** |
+
+After the values were restored the road stayed red, and loading the same save again turned it grey. So the game copies material values to the GPU **when it loads something**, from copies in memory that a write reaches. The road's material shares the white values searched for; which of the copies it came from was not bisected. Link's tunic stayed green in all three, so these parameters are not its color. This is no route to a tunic color.
+
+Writing during the load itself was tried, but one search of memory takes too long to catch it, so that is untested.
+
+## What a real `lichii` output still needs
+
+1. **Finding the textures without the debug server.** The searches here used Lichii's debug server, which needs an environment variable at launch. The GDB stub has no search command, so the bridge would have to scan the heap with `m` reads (speed not measured) or find a pointer chain (none known). Each launch moves things.
+2. **A recolor that keeps detail.** A solid block loses the painted stitching and shading. Keeping it needs the tunic's original textures from the player's own game package (the bridge cannot ship them), a recolor of the green like the picker's `TINT_REMAKE`, and re-encoding to ASTC and BC3/BC1. An encoder is not in the repo. Untested idea: rewriting only each block's two endpoint colors, which is easy for BC1/BC3 and harder for ASTC.
+3. **Size and time.** The Kokiri set (vest, cloth tile, trim) is about 1.5 MB; writes ran at about 1.1 MB/s, so about 1.4 s per color change.
+4. **Also open:** child Link, Zora, the rest of Goron, whether a save load or a restart keeps written textures (expect to write again after either).
+
+## First live check: material values
 
 ### The game boots with the monitor on
 
@@ -42,7 +88,7 @@ So none of the copies a search can find is what the game draws from at that mome
 
 The game stayed stable: tens of thousands of writes while running, no crash, no pause, about 60 FPS afterwards. A write is one round trip, about 2 ms.
 
-### Not tested
+### Not tested then
 
 - Whether materials built later (a scene load, an age change, a reloaded save) pick up edited values.
 - Goron and Zora tunics, and adult Link.
@@ -97,7 +143,7 @@ From the game package (read only; no game data is in this repo):
 Two candidates for a live write:
 
 1. **A material color multiplier.** Tried in the live check: writing the white parameters changed nothing.
-2. **Rewriting the texture in memory.** Untested, and the one lead left. The textures are ASTC compressed, so the output would need its own re-encoding, and whether Lichii picks up the change has to be checked.
+2. **Rewriting the texture in memory.** Works: see [Texture memory](#texture-memory-second-live-check).
 
 ## The client: `bridge/gdb_remote.py`
 
@@ -115,7 +161,7 @@ It is tested against a fake stub in [tools/test_gdb_remote.py](../tools/test_gdb
 
 A connection is not the missing piece: the stub already provides one, so no mod is needed to open a socket. The idea left from the research was a RomFS material or texture edit (in `load/0400486024DEC000/`) that makes the tunic albedo neutral and leaves its color to a material parameter the bridge writes over the stub.
 
-**Not worth trying as it stands.** It depends on the game drawing from a parameter the bridge can write, and the live check found none: even blanking the whole `Mt_Vest` block had no visible effect. A mod would only help after such a value is found, or after a test shows that writing texture memory shows up on screen.
+**Not needed.** Writing the textures works on the unmodified game, and material values do not color Link's tunic.
 
 ## What the research changed on the test PC
 
@@ -123,3 +169,4 @@ A connection is not the missing piece: the stub already provides one, so no mod 
 - **Lichii was updated by accident** (build 457 to 2026.12.6): an automated Enter keypress most likely accepted an update prompt the screenshot did not show. It was **rolled back** from the updater's `.update-backup`, and the restored files match that backup byte for byte. The backup folder is still in the Lichii folder, and a copy of the updated build is in `%TEMP%\tp138\updated-2026.12.6`.
 - The launch attempts also wrote Lichii's usual files (logs, caches, window state, the game's custom settings file, `sdl2-config.ini` for `eden-cli`). Saves, keys, NAND contents and the game package were not changed.
 - Live check, 2027-01-01: `qt-config.ini` had `use_gdbstub` turned on and `check_for_updates` turned off, then was **restored** from `qt-config.ini.bak-2027-01-01-tp142` (left next to it). Lichii was closed afterwards. Nothing was saved by hand, and all memory writes were undone before it closed.
+- Second live check, 2027-01-01: `qt-config.ini` was changed the same way and **restored** from `qt-config.ini.bak-2027-01-01-tp144` (left next to it). Lichii was closed afterwards and all memory writes still in the game's buffers were undone. Nothing was saved by hand, but **the game autosaved** when Link walked into Hyrule Castle Town for the loading-zone test, adding an autosave newer than the one the session started from.
