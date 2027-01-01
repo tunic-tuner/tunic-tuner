@@ -50,7 +50,7 @@ Read from the source of `build-457` (`src/core/debugger/`):
 - **Lichii's debug server** (`EDEN_NX2_DEBUG_SERVER=127.0.0.1:6545`, [docs](https://github.com/zortos293/Lichii/blob/main/docs/nx2/debug-mcp.md)): JSON lines over loopback TCP, with `read_memory`, `search_memory` and `screenshot`, and no pause. It is **read only**, so it can help find addresses but cannot set a color.
 - **Atmosphère-style cheats** (the `dmnt` cheat VM) can write memory every frame, but a cheat file cannot take a color from another program while the game runs.
 
-The community [Cheat GUI](https://github.com/invalid8080-dotcom/Zelda-OOT-Remake-Switch-2---Cheat-GUI) reports writing this game's memory (build `E0F3CCFA`) through the emulator's debugging functionality. It is closed source, lists no tunic color cheat, and was not run here. A web search found no tunic color code for the Remake.
+The community [Cheat GUI](https://github.com/invalid8080-dotcom/Zelda-OOT-Remake-Switch-2---Cheat-GUI) reports writing this game's memory (build `E0F3CCFA`) through the emulator's debugging functionality. It is closed source, its README lists no tunic color cheat, and it was not run here. A web search found no tunic color code for the Remake.
 
 ## How the Remake stores the colors
 
@@ -83,5 +83,5 @@ A connection is not the missing piece: the stub already provides one, so no mod 
 ## What the research changed on the test PC
 
 - `qt-config.ini`: `use_gdbstub` turned on and `check_for_updates` turned off during testing. **Restored** from the copy made first, `qt-config.ini.bak-2026-12-31-tp138`, which is still next to it.
-- **Lichii was updated by accident** (build 457 to 2026.12.6): an automated Enter keypress accepted an update prompt. It was **rolled back** from the updater's `.update-backup`, and the restored files match that backup byte for byte. The backup folder is still in the Lichii folder, and a copy of the updated build is in `%TEMP%\tp138\updated-2026.12.6`.
+- **Lichii was updated by accident** (build 457 to 2026.12.6): an automated Enter keypress most likely accepted an update prompt the screenshot did not show. It was **rolled back** from the updater's `.update-backup`, and the restored files match that backup byte for byte. The backup folder is still in the Lichii folder, and a copy of the updated build is in `%TEMP%\tp138\updated-2026.12.6`.
 - The launch attempts also wrote Lichii's usual files (logs, caches, window state, the game's custom settings file, `sdl2-config.ini` for `eden-cli`). Saves, keys, NAND contents and the game package were not changed.
