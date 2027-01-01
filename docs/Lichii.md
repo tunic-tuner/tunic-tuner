@@ -16,12 +16,13 @@ Don't build the `lichii` output yet. Reading and writing the game's memory looks
 
 The live part stopped because the game did not boot on the test PC: every launch (`-g`, `eden-cli`, the Play button) ended in `Vulkan initialization failed with error: VK_ERROR_UNKNOWN`. It failed the same way with the GDB stub off, so the stub is not the cause.
 
-**Likely cause: the monitor was off.** Checked later the same day:
+**Likely cause: the monitor was off**, so Windows had no display. Checked on 2026-12-31 (the last check at 20:38):
 
-- Windows reported no monitor present (the screen had been removed that morning).
-- `vulkaninfo --summary`, which has nothing to do with Lichii, failed the same way: `vkGetPhysicalDeviceSurfaceCapabilitiesKHR failed with ERROR_UNKNOWN`. It still failed with every Vulkan overlay layer disabled.
+- Windows listed the monitor as not present, removed at 09:10 that day. The failed launches were that evening.
+- `vulkaninfo --summary`, which has nothing to do with Lichii, failed the same way: `vkGetPhysicalDeviceSurfaceCapabilitiesKHR failed with ERROR_UNKNOWN`.
+- It still failed with every Vulkan layer disabled (`VK_LOADER_LAYERS_DISABLE=~all~`), so the Overwolf and Steam overlays are not the cause.
 
-Not yet confirmed: that both work with the monitor on. Before a live check, run `vulkaninfo --summary` and expect no `ERROR` line.
+Not yet confirmed: that both work with the monitor on. No launch or setting change was made during this check.
 
 ## Tested builds
 
@@ -75,13 +76,19 @@ Two candidates for a live write, both untested:
 
 ## The live check that is left
 
-1. Turn the monitor on and check that the game boots (see the verdict above).
-2. Turn the stub on, press Play, connect, send `c`, and check that `get info` answers and a read of `main` works while the game runs.
-3. With Link on screen in the Kokiri tunic, search the heap for the material parameter blocks (for `Mt_Vest`, the values above in order).
-4. Write one white `vec4` at a time to a strong color and take a screenshot, until the tunic changes or all are ruled out.
-5. If one works: find a pointer chain from `main`, then check a scene load, an age change, Goron/Zora and a restart.
+Still open. To resume:
 
-GO if step 4 changes the tunic and step 5 finds the value again after a restart.
+1. Turn the monitor on. In PowerShell, `vulkaninfo --summary` must print no `ERROR` line. If it still does, the monitor was not the cause: stop and diagnose that first.
+2. With Lichii closed, copy `%APPDATA%\lichii\config\qt-config.ini` to a dated backup, then set `use_gdbstub\default=false` and `use_gdbstub=true`.
+3. Launch `lichii.exe` through the Windows shell, as a double-click would, with `EDEN_NX2_DEBUG_SERVER=127.0.0.1:6545` set for the debug server. Press Play and answer No to any update prompt (take a screenshot before every keypress).
+4. The screen stays black until a client connects to port 6543: connect, send `c`, and check that `get info` answers and a read of `main` works while the game runs.
+5. Load a save without saving over it, and stand Link in the Kokiri tunic in the open.
+6. Search the heap for the material parameter blocks (for `Mt_Vest`, the values above in order).
+7. Write one white `vec4` at a time to a strong color and take a screenshot, until the tunic changes or all are ruled out. Note any crash or pause.
+8. If one works: find a pointer chain from `main`, then check a scene load, an age change, Goron/Zora and a restart.
+9. Close Lichii, restore `qt-config.ini` from the backup and check that the stub is off.
+
+GO if step 7 changes the tunic and step 8 finds the value again after a restart.
 
 ## If there is no value to write
 
