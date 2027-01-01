@@ -1,0 +1,87 @@
+# Lichii (OoT Remake): live tunic research (draft)
+
+Can the bridge set the Remake's tunic color while the game runs in [Lichii](https://github.com/zortos293/Lichii)? This page records the research. **There is no Lichii output yet**: the Remake stays preview only (see [Live update](Live-update.md)).
+
+## Verdict: NO-GO for now
+
+Don't build the `lichii` output yet. Reading and writing the game's memory looks easy from Lichii's source, but **nothing here was proven on a running game**, and no memory location that changes the tunic color is known.
+
+| Question | State |
+| --- | --- |
+| Can a program read and write guest memory? | Yes in the source (GDB stub). **Not proven live.** |
+| Is there a color value to write? | **Unknown.** No per-tunic RGB was found; the colors appear to be in textures. |
+| Address or pointer chain | **None found.** |
+| Survives scene loads, age change, restart | **Not tested.** |
+| Live write with a screenshot | **Not done.** |
+
+The live part stopped because the game did not boot on the test PC: every launch (`-g`, `eden-cli`, the Play button) ended in `Vulkan initialization failed with error: VK_ERROR_UNKNOWN`. It failed the same way with the GDB stub off, so the stub is not the cause. The cause is unknown; the game had last run on 2026-12-02, and the PC had restarted since.
+
+## Tested builds
+
+| What | Version |
+| --- | --- |
+| Lichii (installed, Windows PGO) | `nx2-build-457`, [tag `build-457`](https://github.com/zortos293/Lichii/releases/tag/build-457) |
+| Game | Title `0400486024DEC000`, shown as 1.1.1 |
+| Game build id (`main`) | `E0F3CCFAF50065AE4EA01EB5AEB13B1A45DA3348` |
+| `main` module size | `0x4ea0000` |
+
+The load address of `main` changes on every launch (seen: `0x80404000`, `0x8077f000`, `0x80d2b000`), so any address must be stored as an offset or found through a pointer chain.
+
+## Memory access: the GDB stub
+
+Read from the source of `build-457` (`src/core/debugger/`):
+
+- **Enable it** in *Emulation → Configure → Debugging*, or in `%APPDATA%\lichii\config\qt-config.ini` with Lichii closed (Lichii rewrites the file on exit):
+
+  ```ini
+  use_gdbstub\default=false
+  use_gdbstub=true
+  ```
+
+  The port is `gdbstub_port`, default `6543`.
+- **It listens on every network interface in build 457, with no password.** Anyone who can reach the port can read and change the game's memory. Newer source binds to this PC only unless `gdbstub_allow_network` is on.
+- **The game waits for a debugger.** With the stub on, the game is suspended at boot until a client connects and sends `c`. A bridge output would have to connect on its own as the game starts, and a player who leaves the stub on without the bridge gets a black screen.
+- **Connecting pauses the game.** Send `c` right away. One client at a time.
+- **Reads and writes** are the standard `m addr,len` and `M addr,len:hex` packets. Their handlers don't require the game to be stopped, so after `c` they should work while it runs.
+- **Finding the module base:** `qRcmd` with `get info` lists the modules (`main` among them) and the heap range; `get mappings` lists every mapped region.
+
+### Other ways in
+
+- **Lichii's debug server** (`EDEN_NX2_DEBUG_SERVER=127.0.0.1:6545`, [docs](https://github.com/zortos293/Lichii/blob/main/docs/nx2/debug-mcp.md)): JSON lines over loopback TCP, with `read_memory`, `search_memory` and `screenshot`, and no pause. It is **read only**, so it can help find addresses but cannot set a color.
+- **Atmosphère-style cheats** (the `dmnt` cheat VM) can write memory every frame, but a cheat file cannot take a color from another program while the game runs.
+
+The community [Cheat GUI](https://github.com/invalid8080-dotcom/Zelda-OOT-Remake-Switch-2---Cheat-GUI) reports writing this game's memory (build `E0F3CCFA`) through the emulator's debugging functionality. It is closed source, its README lists no tunic color cheat, and it was not run here. A web search found no tunic color code for the Remake.
+
+## How the Remake stores the colors
+
+From the game package (read only; no game data is in this repo):
+
+- The Kokiri tunic color is **painted into the albedo textures** (the picker's Remake tint recolors the green in those textures for the same reason, see `TINT_REMAKE` in [app3d.js](../app3d.js)).
+- The Goron and Zora tunics are **separate armor models** (`Armor_Adult_Goron`, `Armor_Adult_Zora`) with their own textures, such as `Mt_Angin_Armor_Adult_Goron_Alb`. There is no child version.
+- So there is no table of three RGB values like the one the [N64](RetroArch.md) and [3DS](Azahar.md) games have.
+- Link's materials do carry float color parameters (names are hashed). One (`ad91cd2b`) is warm yellow on the child's cloth and black on the adult's vest, so it is not a plain albedo multiplier. Several others are white `vec4`s (`d8c1e846`, `6e1f54c6`, …) whose effect is unknown.
+
+Two candidates for a live write, both untested:
+
+1. **A material color multiplier.** If one of the white parameters multiplies the albedo and the game copies changes to the GPU every frame, writing three floats recolors the material. Floats above 1 could reach hues the green texture doesn't have, but the whole material changes, trim included.
+2. **Rewriting the texture in memory.** The textures are ASTC compressed, so the output would need its own re-encoding, and whether Lichii picks up the change has to be checked.
+
+## The live check that is left
+
+1. Get the game booting again on the test PC.
+2. Turn the stub on, press Play, connect, send `c`, and check that `get info` answers and a read of `main` works while the game runs.
+3. With Link on screen in the Kokiri tunic, search the heap for the material parameter blocks (for `Mt_Vest`, the values above in order).
+4. Write one white `vec4` at a time to a strong color and take a screenshot, until the tunic changes or all are ruled out.
+5. If one works: find a pointer chain from `main`, then check a scene load, an age change, Goron/Zora and a restart.
+
+GO if step 4 changes the tunic and step 5 finds the value again after a restart.
+
+## If there is no value to write
+
+A connection is not the missing piece: the stub already provides one, so no mod is needed to open a socket. The smallest mod would change **what can be tinted**: a RomFS material or texture edit (in `load/0400486024DEC000/`) that makes the tunic albedo neutral and leaves its color to a material parameter the bridge writes over the stub. It depends on finding such a parameter, and it has not been tried.
+
+## What the research changed on the test PC
+
+- `qt-config.ini`: `use_gdbstub` turned on and `check_for_updates` turned off during testing. **Restored** from the copy made first, `qt-config.ini.bak-2026-12-31-tp138`, which is still next to it.
+- **Lichii was updated by accident** (build 457 to 2026.12.6): an automated Enter keypress most likely accepted an update prompt the screenshot did not show. It was **rolled back** from the updater's `.update-backup`, and the restored files match that backup byte for byte. The backup folder is still in the Lichii folder, and a copy of the updated build is in `%TEMP%\tp138\updated-2026.12.6`.
+- The launch attempts also wrote Lichii's usual files (logs, caches, window state, the game's custom settings file, `sdl2-config.ini` for `eden-cli`). Saves, keys, NAND contents and the game package were not changed.

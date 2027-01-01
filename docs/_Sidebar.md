@@ -21,3 +21,4 @@
 - [Local development](Local-development.md)
 - [Testing the hosted picker](Testing-hosted.md)
 - [Project layout](Project-layout.md)
+- [Lichii research (draft)](Lichii.md)
