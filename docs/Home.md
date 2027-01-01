@@ -27,4 +27,5 @@ These pages live in the repo's [`docs/`](https://github.com/tunic-tuner/tunic-tu
 - [Local development](Local-development.md): prerequisites, running from source, tests, the 3D models, security checks
 - [Testing the hosted picker](Testing-hosted.md): build the Pages site, test it over https locally
 - [Project layout](Project-layout.md): what each file and folder is
+- [Lichii research (draft)](Lichii.md): can the Remake's tunic be set live? Not yet
 - Branching rules for changes: [AGENTS.md](../AGENTS.md). Security reports and the threat model: [SECURITY.md](../SECURITY.md)
