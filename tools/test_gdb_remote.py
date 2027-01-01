@@ -5,18 +5,20 @@ import unittest
 
 from bridge import gdb_remote as g
 
+# Real `get info` output from Lichii build-457 running the Remake (TP-142 live check).
 INFO = (
-    'Process:     0x51 (main)\n'
+    'Process:     0x51 (Application)\n'
     'Program Id:  0x0400486024dec000\n'
     'Layout:\n'
-    '  Alias: 0x0008000000 - 0x0047ffffff\n'
-    '  Heap:  0x0100000000 - 0x01ffffffff\n'
+    '  Alias: 0x1106c00000 - 0x2106bfffff\n'
+    '  Heap:  0x2106c00000 - 0x2506bfffff\n'
     '  Aslr:  0x0008000000 - 0x7fffffffff\n'
-    '  Stack: 0x0048000000 - 0x0087ffffff\n'
+    '  Stack: 0x1086c00000 - 0x1106bfffff\n'
     'Modules:\n'
-    '  0x0080404000 - 0x0085243fff rtld\n'
-    '  0x0085244000 - 0x00897e3fff main\n'
-    '  0x00897e4000 - 0x0089800fff nnSdk\n')
+    '  0x0080b5e000 - 0x0080b6dfff nnrtld\n'
+    '  0x0080b7e000 - 0x008584dfff Owl.nss\n'
+    '  0x0085a1e000 - 0x0085aedfff movie\n'
+    '  0x0085afe000 - 0x00869adfff nnSdk\n')
 
 
 class FakeStub(threading.Thread):
@@ -137,17 +139,22 @@ class Framing(unittest.TestCase):
 
 class InfoParse(unittest.TestCase):
     def test_main_base(self):
-        self.assertEqual(g.module_base(INFO), 0x85244000)
-        self.assertEqual(g.module_base(INFO, 'rtld'), 0x80404000)
+        self.assertEqual(g.module_base(INFO), 0x80b7e000)
+        self.assertEqual(g.module_base(INFO, 'nnSdk'), 0x85afe000)
 
     def test_regions_and_modules(self):
         i = g.parse_info(INFO)
-        self.assertEqual(i['regions']['Heap'], (0x100000000, 0x1ffffffff))
-        self.assertEqual(list(i['modules']), ['rtld', 'main', 'nnSdk'])
-        self.assertEqual(i['modules']['main'], (0x85244000, 0x897e3fff))
+        self.assertEqual(i['regions']['Heap'], (0x2106c00000, 0x2506bfffff))
+        self.assertEqual(list(i['modules']), ['nnrtld', 'Owl.nss', 'movie', 'nnSdk'])
+        start, end = i['modules']['Owl.nss']
+        self.assertEqual((start, end - start + 1), (0x80b7e000, 0x4cd0000))
 
     def test_missing_main(self):
         with self.assertRaises(g.GdbError): g.module_base('Modules:\n')
+
+    def test_no_guess_when_the_game_module_is_absent(self):
+        with self.assertRaisesRegex(g.GdbError, 'nnrtld, movie, nnSdk'):
+            g.module_base(''.join(l for l in INFO.splitlines(True) if 'Owl.nss' not in l))
 
 
 class Client(Base):
@@ -214,7 +221,8 @@ class Client(Base):
     def test_monitor_and_main_base(self):
         self.start(); c = self.client().connect()
         self.assertEqual(c.monitor('get info'), INFO)
-        self.assertEqual(c.main_base(), 0x85244000)
+        self.assertEqual(c.main_base(), 0x80b7e000)
+        self.assertEqual(c.main_base('movie'), 0x85a1e000)
         self.assertIn('Commands', c.monitor('nonsense'))
 
     def test_monitor_streamed_o_packets(self):

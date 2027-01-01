@@ -24,7 +24,7 @@ The earlier `Vulkan initialization failed with error: VK_ERROR_UNKNOWN` came fro
 
 - With the stub on, the game sat at "Launching... 100%" until a client connected and sent `c`. It kept running after the client disconnected, and later clients could connect again.
 - `bridge/gdb_remote.py` worked against the real stub: no-ack mode, `c`, `get info`, reads and writes, all while the game ran.
-- **The game's main module is not listed as `main`.** `get info` names it `Owl.nss` (with `nnrtld`, `movie` and `nnSdk`), so the client's `main_base()` raises on the real game. Use `info()['modules']['Owl.nss']`.
+- **The game's main module is not listed as `main`.** `get info` names it `Owl.nss` (with `nnrtld`, `movie` and `nnSdk`), so the client's `main_base()`, which looked for `main`, raised on the real game. It now looks for `Owl.nss`.
 - The debug server's `search_memory` found the values below. It also has `input_sequence`, which presses controller buttons in the game; it still cannot write memory.
 
 ### The writes
@@ -105,11 +105,11 @@ A small GDB remote-protocol client for the stub above. Nothing in the bridge, th
 
 - **Connect and resume:** `GdbRemote(host, port, timeout).connect()` asks `qSupported`, switches to no-ack mode when the stub offers `QStartNoAckMode` (build 457 does), then sends `c` at once, because connecting pauses the game. `resume=False` leaves it paused.
 - **Memory:** `read_memory(addr, n)` and `write_memory(addr, data)` split into `m` / `M` packets (up to 2048 bytes each, within the stub's `PacketSize`; `chunk=` overrides). They do not stop the game. `stop_for_write=True` sends an interrupt (0x03) before a write and `c` after it, for a stub that needs the game stopped.
-- **Monitor:** `monitor("get info")` sends `qRcmd` (hex on the wire) and returns the text. Lichii answers with one hex packet; streamed `O` packets ended by `OK` also work. `main_base()` returns the load address of `main` from it, and `info()` returns all modules and the heap, Alias, Aslr and Stack ranges. Read the base again after every launch.
+- **Monitor:** `monitor("get info")` sends `qRcmd` (hex on the wire) and returns the text. Lichii answers with one hex packet; streamed `O` packets ended by `OK` also work. `main_base()` returns the load address of the game's main module (`Owl.nss`; pass another name for a different build) from it, and `info()` returns all modules and the heap, Alias, Aslr and Stack ranges. Read the base again after every launch.
 - **Framing:** checksums over the escaped bytes, `}` escapes for `}` `#` `$` `*`, `+` / `-` acks with a resend on `-`, and stop replies (`T05…`) that arrive while waiting for an answer are set aside in `stops`. Lichii's stub does not unescape what it receives, which is harmless because the client only sends hex.
 - **Errors:** `GdbTimeout`, `GdbProtocolError` (garbage or a closed connection), `GdbRemoteError` (an `Exx` reply, such as an unmapped address); all are a `GdbError`. `close()` is safe to repeat.
 
-It is tested against a fake stub in [tools/test_gdb_remote.py](../tools/test_gdb_remote.py) (`python3 -m unittest discover -p "test_*.py"`). Run against the real Lichii in the live check; `main_base()` fails there because the module is named `Owl.nss`.
+It is tested against a fake stub in [tools/test_gdb_remote.py](../tools/test_gdb_remote.py) (`python3 -m unittest discover -p "test_*.py"`). The fake's `get info` text is the real output recorded in the live check. The client was run against the real Lichii there; the `Owl.nss` lookup added afterwards has only run against the fake.
 
 ## A mod instead?
 
