@@ -26,6 +26,12 @@ Not yet confirmed: that both work with the monitor on. No launch or setting chan
 
 A rerun waited for the display from 2026-12-31 20:45 to 2027-01-01 08:48, checking every 5 minutes. All 145 checks found no monitor present and a `vulkaninfo --summary` with `ERROR` lines, so the theory is still unconfirmed and the live check below was not run. Lichii was not launched and no setting was changed. The verdict stays NO-GO.
 
+### Confirmed with the monitor on (2027-01-01 17:39)
+
+- Windows listed the Odyssey G91SD as present and OK, `vulkaninfo --summary` printed no `ERROR` line (AMD Radeon RX 9070 GRE, driver 26.10.44), and the game booted to its title screen on the first launch (`lichii.exe -g`, started through the Windows shell, GDB stub on). So the monitor was the cause; no renderer setting was changed.
+- `bridge/gdb_remote.py` ran against the real stub: no-ack mode, `c`, `get info` and reads all worked while the game ran.
+- **The game's main module is not listed as `main`.** `get info` names it `Owl.nss` (`nnrtld`, `Owl.nss`, `movie`, `nnSdk`), so the client's `main_base()` raises on the real game; use `info()['modules']['Owl.nss']`.
+
 ## Tested builds
 
 | What | Version |
