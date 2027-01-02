@@ -9,7 +9,8 @@ import live_bridge   # noqa: E402
 
 # CLI option (argparse dest) -> app setting
 MAPPED = {'port': 'http_port', 'bind': 'bind', 'retroarch': 'retroarch', 'azahar': 'azahar',
-          'sail_port': 'sail_port', 'pj64_port': 'pj64_port', 'twitch': 'twitch_connect_on_start',
+          'sail_port': 'sail_port', 'pj64_port': 'pj64_port',
+          'lichii': 'lichii', 'remake_nup': 'remake_nup', 'twitch': 'twitch_connect_on_start',
           'twitch_channel': 'twitch_channel', 'twitch_client_id': 'twitch_client_id'}
 # CLI option -> the app-only route that does the same (the token must never be a setting or in a response)
 ROUTES = {'streamelements_login': ('POST', '/streamelements/token'), 'streamelements_logout': ('DELETE', '/streamelements/token')}

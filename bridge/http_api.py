@@ -1,6 +1,8 @@
 """The HTTP API the picker page talks to (CORS only for pages from localhost / 127.0.0.1, the hosted picker and configured extra origins).
 
-  GET  /status, GET /state, POST /colors?target=retroarch|soh|azahar|pj64, POST /restore?target=soh|azahar|pj64
+  GET  /status, GET /state, POST /colors?target=retroarch|soh|azahar|pj64|lichii, POST /restore?target=soh|azahar|pj64|lichii
+  (target=lichii, on when a Remake package is set, recolors the Kokiri tunic only; it answers 501 for an unsupported
+   game or build. /status: lichii (connected) and lichii_game: {state: ready|waiting|unsupported, message})
   (target=azahar answers 501 when Azahar runs a game other than Ocarina of Time 3D, Europe or USA;
    target=retroarch answers 501, writing nothing, unless it runs a known Ocarina of Time build: n64_versions.py.
    /status tells which, in retroarch_game: {state: ready|unsupported|waiting|no_answer, version, message})
@@ -74,7 +76,7 @@ TWITCH_POSTS = ('/twitch/login', '/twitch/logout', '/twitch/connect', '/twitch/d
 
 
 def make_handler(ra, sail=None, core=None, twitch=None, azahar=None, pj64=None, extra_origins=(), audit=None,
-                 live_origins=None):
+                 live_origins=None, lichii=None):
     """The page's HTTP API. Pass `core` to share one state with other color sources (chat, the app).
     `twitch` (a TwitchService) adds the /twitch/* and /chat/* routes.
     `audit(line)` gets one line per sensitive change (default: print it). Never a token.
@@ -82,8 +84,8 @@ def make_handler(ra, sail=None, core=None, twitch=None, azahar=None, pj64=None, 
     (the app's saved Picker address; read on every request, so a change applies at once); exact match, never a wildcard."""
     allowed = {HOSTED_ORIGIN} | {clean_origin(o) for o in extra_origins}
     audit = audit or _print_audit
-    core = core or Core(ra, sail, azahar=azahar, pj64=pj64)
-    ra, sail, azahar, pj64 = core.ra, core.sail, core.azahar, core.pj64
+    core = core or Core(ra, sail, azahar=azahar, pj64=pj64, lichii=lichii)
+    ra, sail, azahar, pj64, lichii = core.ra, core.sail, core.azahar, core.pj64, core.lichii
 
     class H(BaseHTTPRequestHandler):
         server_version = 'TunicBridge'
@@ -232,7 +234,9 @@ def make_handler(ra, sail=None, core=None, twitch=None, azahar=None, pj64=None, 
                                                          'version': game.build and game.build.id},
                              'soh': bool(sail and sail.connected()), 'sail': sail is not None,
                              'azahar': running, 'azahar_game': azahar.game_status() if running else None,
-                             'pj64': bool(pj64 and pj64.connected())})
+                             'pj64': bool(pj64 and pj64.connected()),
+                             'lichii': bool(lichii and lichii.connected()),
+                             'lichii_game': lichii.status() if lichii else None})
 
         def do_POST(self):
             if not self._host_ok():
@@ -254,7 +258,7 @@ def make_handler(ra, sail=None, core=None, twitch=None, azahar=None, pj64=None, 
                 return self._send(403, {'error': 'origin not allowed'})
             if u.path == '/restore':
                 if target == 'retroarch':
-                    return self._send(400, {'error': 'restore is for target=soh, azahar or pj64'})
+                    return self._send(400, {'error': 'restore is for target=soh, azahar, pj64 or lichii'})
                 try:
                     core.restore(target)
                 except NotSupported as e:

@@ -6,7 +6,7 @@
   var api = U.makeApi(function (url, options) {
     return fetch(url, Object.assign({ signal: AbortSignal.timeout(8000) }, options));
   });
-  var FIELDS = ['sail_port', 'retroarch', 'azahar', 'pj64_port', 'bind'];
+  var FIELDS = ['sail_port', 'retroarch', 'azahar', 'pj64_port', 'lichii', 'remake_nup', 'bind'];
   var TW_FIELDS = ['twitch_channel', 'twitch_client_id'];
   var CHAT_IDS = ['prefix', 'user_cooldown', 'global_cooldown', 'max_per_minute', 'bits_min', 'tips_min'];
   var CHAT_BOXES = ['enabled', 'mods_only', 'redemptions_enabled', 'bits_enabled', 'tips_enabled', 'hype_train_enabled', 'hype_train_rainbow'];

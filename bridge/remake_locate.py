@@ -7,7 +7,7 @@ piece of each texture at the textures' alignment, and then compares the whole te
 
     python -m bridge.remake_locate <game.nup> kokiri adult       (connects to 127.0.0.1:6543, writes nothing)
 
-Nothing in the bridge uses it yet.
+bridge/lichii.py uses it.
 """
 import argparse
 import re

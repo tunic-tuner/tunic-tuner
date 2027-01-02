@@ -19,13 +19,16 @@ DEFAULTS = {
     'azahar': '127.0.0.1:45987',         # Azahar's RPC server
     'start_with_os': False,              # start when the user signs in
     'pj64_port': PJ64_PORT,              # Project64 script connects here; 0 = off
+    'lichii': '127.0.0.1:6543',          # Lichii's GDB stub; port 0 = off. It listens on the whole network, no password
+    'remake_nup': '',                    # your own OoT Remake package (.nup); '' = Lichii off
     'bind': '127.0.0.1',                 # address the HTTP port and the game ports listen on
     'twitch_connect_on_start': False,    # read Twitch chat at start (when signed in)
     'twitch_channel': '',                # '' = the signed-in account's channel
     'twitch_client_id': CLIENT_ID,       # your own Twitch app (public client)
     'picker_url': HOSTED_PICKER_URL,     # what "Open picker" opens; its origin is accepted by the bridge
 }
-TARGETS = ('soh', 'retroarch', 'azahar', 'pj64')
+TARGETS = ('soh', 'retroarch', 'azahar', 'pj64', 'lichii')
+NUP_PATH_MAX = 1000
 
 
 def config_dir(platform=None, env=None):
@@ -94,7 +97,25 @@ def picker_origin(value):
 def problem(key, value):
     """Why `value` is not valid for setting `key`, or None when it is."""
     if key == 'game_target':
-        return None if value in TARGETS else 'must be "soh", "retroarch", "azahar" or "pj64"'
+        return None if value in TARGETS else 'must be "soh", "retroarch", "azahar", "pj64" or "lichii"'
+    if key == 'lichii':
+        try:
+            host, port = value.split(':')
+            if not (host and host.strip() == host and port.isascii() and port.isdigit() and int(port) <= 65535):
+                raise ValueError
+            return None
+        except (ValueError, AttributeError):
+            return 'must be host:port (port 0 = off)'
+    if key == 'remake_nup':
+        if type(value) is not str or len(value) > NUP_PATH_MAX:
+            return 'must be the path of your OoT Remake .nup file (empty = off)'
+        if not value:
+            return None
+        if not value.lower().endswith('.nup') or not os.path.isabs(value):
+            return 'must be the full path of a .nup file (empty = off)'
+        # not whether the file is there: this checks web requests, which must not probe the disk, and a saved
+        # path whose drive is unplugged stays. The Lichii output reports a missing file in its status.
+        return None
     if key == 'http_port':
         return None if _port(value, 1) else 'must be a whole number from 1 to 65535'
     if key == 'sail_port':
