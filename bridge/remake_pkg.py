@@ -11,7 +11,7 @@ zstd is `compression.zstd` on Python 3.14+ and the `backports.zstd` package befo
 import struct
 from collections import namedtuple
 
-__all__ = ['RemakePackageError', 'NupPackage', 'Mip', 'Texture', 'TunicTexture', 'TUNIC_TEXTURES', 'PARTS', 'SIGNATURE_SIZE',
+__all__ = ['RemakePackageError', 'NupPackage', 'Mip', 'Texture', 'TunicTexture', 'TUNIC_TEXTURES', 'OUTFIT_TEXTURES', 'PARTS', 'SIGNATURE_SIZE',
            'parse_bntx', 'read_tunic_textures', 'texture_path']
 
 ZSTD_MAGIC = b'\x28\xb5\x2f\xfd'
@@ -50,7 +50,8 @@ class Texture(namedtuple('Texture', 'format block_width block_height block_bytes
 TunicTexture = namedtuple('TunicTexture', 'name materials colored parts')
 
 PARTS = ('vest', 'sleeves', 'skirt', 'cap', 'cap band', 'trim', 'belt', 'strap', 'pouch', 'undershirt', 'leggings',
-         'buckle', 'earring', 'hem ornaments')
+         'buckle', 'earring', 'hem ornaments', 'shorts', 'shorts trim', 'boots', 'gauntlets', 'bracelet', 'feather',
+         'embroidery', 'beads')
 
 
 def _t(name, *materials, colored=True, parts=()):
@@ -62,13 +63,13 @@ def _t(name, *materials, colored=True, parts=()):
 TUNIC_TEXTURES = {
     ('kokiri', 'child'): (
         _t('Angin_Tile_A_Alb', 'Mt_Cloth', parts=('sleeves', 'skirt', 'cap')),
-        _t('Angin_Tile_A_Dark_Alb', 'Mt_Cloth_Pants'),
+        _t('Angin_Tile_A_Dark_Alb', 'Mt_Cloth_Pants', parts=('shorts',)),
         _t('Mt_Vest_Player_Child_Alb', 'Mt_Vest', 'Mt_Band', parts=('vest', 'cap band')),
         _t('Mt_Cloth_Parts_Player_Child_Alb', 'Mt_Cloth_Parts', 'Mt_Cloth_Parts_AlphaMask', parts=('trim',)),
-        _t('Mt_PantsParts_Player_Child_Alb', 'Mt_PantsParts'),
+        _t('Mt_PantsParts_Player_Child_Alb', 'Mt_PantsParts', parts=('shorts trim',)),
     ),
     ('kokiri', 'adult'): (
-        _t('Mt_Vest_Player_Adult_Alb', 'Mt_Vest', parts=('vest',)),
+        _t('Mt_Vest_Player_Adult_Alb', 'Mt_Vest', parts=('vest', 'cap band')),
         _t('Angin_Tile_A_Alb', 'Mt_Angin', parts=('sleeves', 'skirt', 'cap')),
         _t('Mt_Angin_Acs_Player_Adult_Alb', 'Mt_Angin_Acs', 'Mt_Angin_Acs_AlphaMask', parts=('trim',)),
     ),
@@ -78,21 +79,65 @@ TUNIC_TEXTURES = {
         # red cloth panels with a tan flame-edged trim (the trim stays); then the over-tunic, whose gray
         # stone plates stay. Written together, these turned the vest, over-tunic, skirt and hood.
         _t('Mt_Angin_Armor_Adult_Goron_Alb', 'Mt_Leather', parts=('sleeves', 'skirt', 'cap')),
-        _t('Mt_Vest_Armor_Adult_Goron_Alb', 'Mt_Vest', parts=('vest',)),
+        _t('Mt_Vest_Armor_Adult_Goron_Alb', 'Mt_Vest', parts=('vest', 'cap band')),
         _t('Mt_Inner_Armor_Adult_Goron_Alb', 'Mt_Inner', colored=False, parts=('undershirt', 'leggings')),
         _t('Mt_Leater_Upper_Armor_Adult_Goron_Alb', 'Mt_Leater_Upper', 'Mt_Leather_Upper_Metal', colored=False,
            parts=('belt', 'strap', 'pouch')),
-        _t('Mt_HoodAcs_Armor_Adult_Goron_Alb', 'Mt_HoodAcs', colored=False, parts=('earring', 'buckle')),
+        _t('Mt_HoodAcs_Armor_Adult_Goron_Alb', 'Mt_HoodAcs', colored=False, parts=('earring', 'buckle', 'beads')),
     ),
     ('zora', 'adult'): (
         # blue scaled cloth, the carved over-tunic and its trim
         _t('Mt_Angin_Armor_Adult_Zora_Alb', 'Mt_Angin', parts=('sleeves', 'skirt', 'cap')),
-        _t('Mt_Vest_Armor_Adult_Zora_Alb', 'Mt_Vest', parts=('vest',)),
+        _t('Mt_Vest_Armor_Adult_Zora_Alb', 'Mt_Vest', parts=('vest', 'cap band')),
         _t('Mt_Angin_Acs_Armor_Adult_Zora_Alb', 'Mt_Angin_Acs', parts=('trim',)),
-        _t('Mt_Inner_Armor_Adult_Zora_Alb', 'Mt_Inner', colored=False),
+        _t('Mt_Inner_Armor_Adult_Zora_Alb', 'Mt_Inner', colored=False, parts=('undershirt', 'leggings')),
         _t('Mt_Leater_Upper_Armor_Adult_Zora_Alb', 'Mt_Leater_Upper', 'Mt_Leather_Upper_Metal', colored=False,
            parts=('belt', 'strap', 'pouch')),
         _t('Mt_Parts_Armor_Adult_Zora_Alb', 'Mt_Parts', colored=False, parts=('hem ornaments',)),
+    ),
+}
+
+
+def _o(name, *materials, parts=()):
+    return TunicTexture(name, materials, False, parts)
+
+
+# The rest of what Link wears, which the tunic color must not touch (every row is colored=False). Same keys as
+# TUNIC_TEXTURES, worn with that tunic, plus 'equipment' for what is worn over any tunic: boots, gauntlets and
+# the bracelet. Materials of the equipment models were not read, so they are empty. `parts` as above; empty
+# where nothing was seen to change (docs/Lichii.md, "Outfit parts").
+OUTFIT_TEXTURES = {
+    ('kokiri', 'child'): (
+        _o('Mt_Leather_Player_Child_Alb', 'Mt_Leather', 'Mt_Fur_Boots', 'Mt_Fur_Boots_AlphaMask', 'Mt_Metal',
+           'Mt_ShoulderBelt', parts=('belt', 'strap', 'pouch', 'boots')),
+        _o('Mt_Feather_Player_Child_Alb', 'Mt_Feather'),
+    ),
+    ('kokiri', 'adult'): (
+        _o('Mt_Inner_Player_Adult_Alb', 'Mt_Inner', parts=('undershirt', 'leggings')),
+        _o('Mt_Leater_Upper_Player_Adult_Alb', 'Mt_Leater_Upper', 'Mt_Leather_Upper_Metal',
+           parts=('belt', 'strap', 'pouch')),
+        _o('Mt_Boots_Player_Adult_Alb', 'Mt_Boots', 'Mt_Boots_Far', 'Mt_Boots_Far_AlphaMask', 'Mt_Boots_Metal',
+           parts=('boots',)),
+        _o('Mt_Glove_Player_Adult_Alb', 'Mt_Glove', 'Mt_Glove_Metal'),
+        _o('Mt_Feather_Player_Adult_Alb', 'Mt_Feather', parts=('feather',)),
+    ),
+    ('goron', 'adult'): (
+        _o('Mt_Beads_Armor_Adult_Goron_Alb', parts=('embroidery',)),
+        _o('Mt_Beads_B_Armor_Adult_Goron_Alb'),
+    ),
+    ('zora', 'adult'): (
+        _o('Mt_Feather_Armor_Adult_Zora_Alb'),
+    ),
+    ('equipment', 'child'): (
+        _o('Mt_Item_Gauntlet_Goron_Alb', parts=('bracelet',)),
+    ),
+    ('equipment', 'adult'): (
+        _o('Mt_Boots_Armor_Adult_HeavyBoot_Alb', parts=('boots',)),                  # Iron Boots
+        _o('Mt_Boots_Armor_Adult_HoverBoot_Alb', parts=('boots',)),                  # Hover Boots
+        _o('Mt_Boots_TransParent_Armor_Adult_HoverBoot_Alb', parts=('boots',)),      # their see-through rims
+        _o('Mt_Glove_Armor_Adult_Gauntlet_Silver_Alb', parts=('gauntlets',)),        # the gloves, Silver and Golden
+        _o('Mt_Silver_Armor_Adult_Gauntlet_Silver_Alb', parts=('gauntlets',)),
+        _o('Mt_Gold_Armor_Adult_Gauntlet_Gold_Alb', parts=('gauntlets',)),           # Golden only
     ),
 }
 
