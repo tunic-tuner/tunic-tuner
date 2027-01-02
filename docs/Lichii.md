@@ -56,9 +56,58 @@ Writing during the load itself was tried, but one search of memory takes too lon
 ## What a real `lichii` output still needs
 
 1. **Finding the textures without the debug server.** The searches here used Lichii's debug server, which needs an environment variable at launch. The GDB stub has no search command, so the bridge would have to scan the heap with `m` reads (speed not measured) or find a pointer chain (none known). Each launch moves things.
-2. **A recolor that keeps detail.** A solid block loses the painted stitching and shading. Keeping it needs the tunic's original textures from the player's own game package (the bridge cannot ship them), a recolor of the green like the picker's `TINT_REMAKE`, and re-encoding to ASTC and BC3/BC1. An encoder is not in the repo. Untested idea: rewriting only each block's two endpoint colors, which is easy for BC1/BC3 and harder for ASTC.
+2. **A recolor that keeps detail.** A solid block loses the painted stitching and shading. Keeping it needs the tunic's original textures from the player's own game package (the bridge cannot ship them; [`bridge/remake_pkg.py`](#reading-the-textures-bridgeremake_pkgpy) reads them), a recolor of the green like the picker's `TINT_REMAKE`, and re-encoding to ASTC and BC3/BC1. An encoder is not in the repo. Untested idea: rewriting only each block's two endpoint colors, which is easy for BC1/BC3 and harder for ASTC.
 3. **Size and time.** The Kokiri set (vest, cloth tile, trim) is about 1.5 MB; writes ran at about 1.1 MB/s, so about 1.4 s per color change.
 4. **Also open:** child Link, Zora, the rest of Goron, whether a save load or a restart keeps written textures (expect to write again after either).
+
+## Reading the textures: `bridge/remake_pkg.py`
+
+Reads Link's tunic albedo textures from the player's own game package (`.nup`), as the bytes the game keeps in memory: block-linear, all mip levels. Those bytes are both what to search memory for and the source of a recolor. Nothing in the bridge uses it yet.
+
+```python
+from bridge import remake_pkg
+textures = remake_pkg.read_tunic_textures(path_to_nup, 'kokiri', 'adult')   # {name: Texture}
+vest = textures['Mt_Vest_Player_Adult_Alb']
+vest.data, vest.signature                      # 790,016 bytes, and the first 64 of them
+vest.format, vest.block_width, vest.block_height, vest.width, vest.height, vest.srgb
+vest.mips                                      # per level: offset, size, width, height, blocks_x, blocks_y, block_height_log2
+```
+
+- **Read only, no cache.** The package is opened for reading, and nothing is stored: reading all the textures below took under a second on the test PC (a 25 GB package), so they are read again when needed.
+- **zstd** is `compression.zstd` on Python 3.14+. Earlier Python uses [`backports.zstd`](https://pypi.org/project/backports.zstd/) (in [app/requirements.txt](../app/requirements.txt), so the app build bundles it): the standard library's own module backported, so the code is the same for both, and under 0.5 MB as a wheel. It needs Python 3.10+.
+- **Layout.** A GOB is 64 bytes by 8 rows; a level stacks `2**block_height_log2` of them, halved while the level's height in blocks is at most half a stack. The reader computes every level's offset and refuses a texture whose file offsets differ.
+- **Errors** are all `RemakePackageError` (a missing or damaged package, an unknown format or layout).
+- **Tests:** [tools/test_remake_pkg.py](../tools/test_remake_pkg.py) builds a made-up package (no game data), and checks the real one when it is on the PC (`REMAKE_NUP` sets its path; skipped otherwise). The compression tests are skipped on a Python with no zstd.
+
+### Which textures are the tunic
+
+`TUNIC_TEXTURES` in the module. Sizes are the bytes in memory. "Tunic color" is the module's `colored` flag: whether the texture is painted in the tunic's own color, judged by decoding the ASTC ones and, for the BC1 and BC3 ones, from the materials the picker tints (`TUNIC_MATS_REMAKE` in [app3d.js](../app3d.js)).
+
+| Tunic, age | Texture | Materials | Format | Pixels | Size, bytes | Tunic color |
+| --- | --- | --- | --- | --- | --- | --- |
+| Kokiri, child | `Angin_Tile_A_Alb` | `Mt_Cloth` | BC3 | 512² | 351,744 | yes |
+| Kokiri, child | `Angin_Tile_A_Dark_Alb` | `Mt_Cloth_Pants` | ASTC 5x4 | 512² | 288,256 | yes |
+| Kokiri, child | `Mt_Vest_Player_Child_Alb` | `Mt_Vest`, `Mt_Band` | ASTC 10x8 | 1536² | 647,168 | yes |
+| Kokiri, child | `Mt_Cloth_Parts_Player_Child_Alb` | `Mt_Cloth_Parts`, `Mt_Cloth_Parts_AlphaMask` | ASTC 8x5 | 768² | 331,776 | yes |
+| Kokiri, child | `Mt_PantsParts_Player_Child_Alb` | `Mt_PantsParts` | BC1 | 256² | 46,080 | yes |
+| Kokiri, adult | `Mt_Vest_Player_Adult_Alb` | `Mt_Vest` | ASTC 8x8 | 1536² | 790,016 | yes |
+| Kokiri, adult | `Angin_Tile_A_Alb` | `Mt_Angin` | BC3 | 512² | 351,744 | yes |
+| Kokiri, adult | `Mt_Angin_Acs_Player_Adult_Alb` | `Mt_Angin_Acs`, `Mt_Angin_Acs_AlphaMask` | BC1 | 768² | 396,288 | yes |
+| Goron, adult | `Mt_Angin_Armor_Adult_Goron_Alb` | `Mt_Leather` | ASTC 8x6 | 1024² | 486,400 | yes |
+| Goron, adult | `Mt_Vest_Armor_Adult_Goron_Alb` | `Mt_Vest` | ASTC 8x6 | 1536² | 1,051,136 | yes |
+| Goron, adult | `Mt_Inner_Armor_Adult_Goron_Alb` | `Mt_Inner` | ASTC 10x10 | 768² | 142,336 | no |
+| Goron, adult | `Mt_Leater_Upper_Armor_Adult_Goron_Alb` | `Mt_Leater_Upper`, `Mt_Leather_Upper_Metal` | ASTC 8x6 | 768² | 264,704 | no |
+| Goron, adult | `Mt_HoodAcs_Armor_Adult_Goron_Alb` | `Mt_HoodAcs` | ASTC 8x6 | 512² | 125,952 | no |
+| Zora, adult | `Mt_Angin_Armor_Adult_Zora_Alb` | `Mt_Angin` | ASTC 8x6 | 1536² | 1,051,136 | yes |
+| Zora, adult | `Mt_Vest_Armor_Adult_Zora_Alb` | `Mt_Vest` | ASTC 8x6 | 1024² | 486,400 | yes |
+| Zora, adult | `Mt_Angin_Acs_Armor_Adult_Zora_Alb` | `Mt_Angin_Acs` | ASTC 10x8 | 768² | 167,936 | yes |
+| Zora, adult | `Mt_Inner_Armor_Adult_Zora_Alb` | `Mt_Inner` | ASTC 10x8 | 768² | 167,936 | no |
+| Zora, adult | `Mt_Leater_Upper_Armor_Adult_Zora_Alb` | `Mt_Leater_Upper`, `Mt_Leather_Upper_Metal` | ASTC 8x8 | 768² | 200,192 | no |
+| Zora, adult | `Mt_Parts_Armor_Adult_Zora_Alb` | `Mt_Parts` | ASTC 8x6 | 512² | 125,952 | no |
+
+- `Angin_Tile_A_Alb` is the cloth weave of both child and adult Link, so recoloring it changes both.
+- Goron and Zora are adult armor models. Their other textures are leather, linen and ornaments in other colors; whether to recolor them is the recolor's choice.
+- Only the textures in [the live check](#texture-memory-second-live-check) have been seen in memory. Child Link's and Zora's have not.
 
 ## First live check: material values
 
