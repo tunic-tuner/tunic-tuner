@@ -1,6 +1,9 @@
 """python3 -m unittest tools.test_remake_locate: the memory locator against a fake stub with a made-up memory map."""
+import contextlib
 import hashlib
+import io
 import unittest
+from unittest import mock
 
 from bridge import gdb_remote as g
 from bridge import remake_locate as loc
@@ -169,6 +172,19 @@ class Locate(unittest.TestCase):
         self.assertFalse(loc.is_current(self.gdb, HEAP + 0x200, TEX))
         self.assertTrue(loc.is_current(self.gdb, HEAP + 0x200, OTHER))
         self.assertFalse(loc.is_current(self.gdb, HEAP + 0x900000, TEX))   # unmapped
+
+
+class CommandLine(unittest.TestCase):
+    def test_prints_the_copies_and_writes_nothing(self):
+        stub = MapStub(MAPS); stub.start(); self.addCleanup(stub.close)
+        stub.put(HEAP + 0x200, TEX)
+        out = io.StringIO()
+        with mock.patch.object(loc.remake_pkg, 'read_tunic_textures', return_value={'tex': TEX}) as read:
+            with contextlib.redirect_stdout(out):
+                loc.main(['game.nup', 'kokiri', 'adult', '--port', str(stub.port)])
+        read.assert_called_once_with('game.nup', 'kokiri', 'adult')
+        self.assertIn('0x%x' % (HEAP + 0x200), out.getvalue())
+        self.assertFalse([p for p in stub.log if p[:1] == b'M'])
 
 
 class Stride(unittest.TestCase):
