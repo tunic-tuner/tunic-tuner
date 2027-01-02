@@ -36,8 +36,19 @@ const TUNIC_MATS_3DS = {
 // belts, boots, gauntlets, feather and the adult's white undershirt/leggings (Mt_Inner) are NOT listed.
 const TUNIC_MATS_REMAKE = {
   childremake: ['Mt_Cloth', 'Mt_Cloth_Parts', 'Mt_Cloth_Parts_AlphaMask', 'Mt_Vest', 'Mt_Band', 'Mt_Cloth_Pants', 'Mt_PantsParts'],
-  adultremake: ['Mt_Angin', 'Mt_Angin_Acs', 'Mt_Angin_Acs_AlphaMask', 'Mt_Vest']
+  adultremake: ['Mt_Angin', 'Mt_Angin_Acs', 'Mt_Angin_Acs_AlphaMask', 'Mt_Vest'],
+  // Adult Link's Goron and Zora armor: only the textures painted in the tunic's own color (the `colored`
+  // ones in bridge/remake_pkg.py). The Goron's red cloth is named Mt_Leather; undershirt, belts, metal,
+  // beads and ornaments keep their colors.
+  adultremakegoron: ['Mt_Leather', 'Mt_Vest'],
+  adultremakezora: ['Mt_Angin', 'Mt_Angin_Acs', 'Mt_Vest']
 };
+// which of a texture's colors the tint replaces (REMAKE_MASKS); the Kokiri models are the default, green
+const REMAKE_HUE = { adultremakegoron: 'red', adultremakezora: 'blue' };
+// the adult model's own meshes an armor replaces (the game wears the armor instead of the Kokiri tunic,
+// with its own undershirt and belts); face, hair, hands, gauntlets and boots stay
+const ARMOR_REPLACES = ['Mt_Angin', 'Mt_Angin_Acs', 'Mt_Angin_Acs_AlphaMask', 'Mt_Vest', 'Mt_Inner',
+  'Mt_Leater_Upper', 'Mt_Leather_Upper_Metal', 'Mt_Feather'];
 const DEFAULT_HEX = '399c21';
 
 const wrap = document.getElementById('modelwrap');
@@ -183,7 +194,7 @@ function setLook(v, ver){
 
 // Remake material tuning, on top of the maps in the .glb (normal, AO, roughness, metalness). The
 // game's own shaders (skin and hair lookup tables, layered eyes) are approximated, not reproduced.
-function remakeMaterial(m, mesh){
+function remakeMaterial(m, mesh, which){
   const p = new THREE.MeshPhysicalMaterial();
   THREE.MeshStandardMaterial.prototype.copy.call(p, m);
   p.defines = { STANDARD: '', PHYSICAL: '' };
@@ -208,7 +219,7 @@ function remakeMaterial(m, mesh){
     p.clearcoat = 1; p.clearcoatRoughness = 0.04; // wet surface with a catch light
     p.color.setRGB(0.84, 0.78, 0.75); // part of the way to the game's warm grey eye tint: the whites are not paper white
     shadeUpperEye(p, mesh);
-  } else if (/Cloth|Angin|Vest|Band|Pants|Inner/.test(n)){
+  } else if (/Cloth|Angin|Vest|Band|Pants|Inner/.test(n) || (which === 'adultremakegoron' && n === 'Mt_Leather')){
     p.specularIntensity = 0.25;
     p.sheen = 0.25; p.sheenRoughness = 0.7; p.sheenColor.setRGB(0.25, 0.25, 0.22);
     p.normalScale.multiplyScalar(1.5); // the weave is very visible in the game
@@ -336,11 +347,11 @@ function prepRoot(root, which){
           continue;
         }
         const isRemake = !!TUNIC_MATS_REMAKE[which];
-        if (isRemake) m = remakeMaterial(m, o);
+        if (isRemake) m = remakeMaterial(m, o, which);
         let tc = null;
         if (tunicNames.indexOf(nm) >= 0){
           if (TUNIC_MATS_3DS[which]){ tc = m.clone(); tc.userData.is3ds = true; }
-          else if (isRemake){ tc = m; tc.userData.isRemake = true; addRemakeTint(tc); } // keeps its surface maps; only the albedo is recolored
+          else if (isRemake){ tc = m; tc.userData.isRemake = true; addRemakeTint(tc, REMAKE_HUE[which] || 'green'); } // keeps its surface maps; only the albedo is recolored
           else {
             // N64 tunic: Lambert (no specular) so black stays black; the standard material's
             // specular term put a floor of ~34/255 under every color (TP-42).
@@ -363,29 +374,44 @@ const TINT_3DS = { ref: 156, mask: function(r, g, b){ return (g - 1.15 * Math.ma
 // ref and contrast keep the default green close to the game's own dark olive, with the weave showing.
 // Unlike the 3DS tint it runs on the GPU (addRemakeTint), so a colour change only sets a uniform.
 const TINT_REMAKE = { ref: 125, contrast: 1.5, wool: 0.3 };
+// Per hue: `mask` (0..1, how much a texture color is the tunic's cloth) and the level that shows the picked
+// color (`ref`, on `channel`). Red (Goron) and blue (Zora) are the tests and levels of
+// bridge/remake_recolor.py, so the picker and the running game tint the same pixels alike.
+const REMAKE_MASKS = {
+  green: { channel: 'g', ref: TINT_REMAKE.ref, mask: `float gm = max(c.g, 1.0);
+    float mask = clamp(min(((c.g - c.r) / gm + 0.14) / 0.07, ((c.g - c.b) / gm - 0.04) / 0.1), 0.0, 1.0);` },
+  red: { channel: 'r', ref: 145, mask: `float low = min(c.g, c.b), chroma = max(c.r - low, 0.001), hue = (c.g - c.b) / chroma;
+    float mask = clamp(min(min((chroma / max(c.r, 1.0) - 0.36) / 0.1, (0.22 - hue) / 0.1), (hue + 0.35) / 0.1), 0.0, 1.0);
+    if (c.r < c.g || c.r < c.b) mask = 0.0;` },
+  blue: { channel: 'b', ref: 220, mask: `float low = min(c.r, c.g), chroma = max(c.b - low, 0.001), hue = (c.r - c.g) / chroma;
+    float mask = clamp(min(min((chroma / max(c.b, 1.0) - 0.15) / 0.1, (hue + 0.85) / 0.2), (0.5 - hue) / 0.2), 0.0, 1.0);
+    if (c.b < c.r || c.b < c.g) mask = 0.0;` }
+};
 // tunicTint is the tint colour in 0..255 sRGB bytes; w = 0 until a colour is first applied. The map
 // samples as linear light, so go to sRGB bytes, tint as the texture painter would, and come back.
-const REMAKE_TINT_GLSL = `#ifdef USE_MAP
+function remakeTintGlsl(hue){
+  const h = REMAKE_MASKS[hue];
+  return `#ifdef USE_MAP
   vec4 sampledDiffuseColor = texture2D( map, vMapUv );
   if (tunicTint.w > 0.0){
     vec3 c = sRGBTransferOETF(sampledDiffuseColor).rgb * 255.0;
-    float gm = max(c.g, 1.0);
-    float mask = clamp(min(((c.g - c.r) / gm + 0.14) / 0.07, ((c.g - c.b) / gm - 0.04) / 0.1), 0.0, 1.0);
-    float k = pow(max(c.g, 0.001) / ${TINT_REMAKE.ref.toFixed(1)}, ${TINT_REMAKE.contrast.toFixed(2)});
+    ${h.mask}
+    float k = pow(max(c.${h.channel}, 0.001) / ${h.ref.toFixed(1)}, ${TINT_REMAKE.contrast.toFixed(2)});
     c = min(vec3(255.0), c + (tunicTint.rgb * k - c) * mask) / 255.0;
     sampledDiffuseColor.rgb = mix(pow((c + 0.055) / 1.055, vec3(2.4)), c / 12.92, vec3(lessThanEqual(c, vec3(0.04045))));
   }
   diffuseColor *= sampledDiffuseColor;
 #endif`;
+}
 // Chained after patchRemakeShader; the cache key gains a suffix, never the colour, so no recompiles.
-function addRemakeTint(m){
+function addRemakeTint(m, hue){
   const tint = m.userData.tint = { value: new THREE.Vector4() };
-  const patch = m.onBeforeCompile, key = m.customProgramCacheKey() + '+tint';
+  const patch = m.onBeforeCompile, key = m.customProgramCacheKey() + '+tint-' + hue, glsl = remakeTintGlsl(hue);
   m.customProgramCacheKey = function(){ return key; };
   m.onBeforeCompile = function(shader, renderer){
     patch.call(this, shader, renderer);
     shader.uniforms.tunicTint = tint;
-    shader.fragmentShader = 'uniform vec4 tunicTint;\n' + shader.fragmentShader.replace('#include <map_fragment>', REMAKE_TINT_GLSL);
+    shader.fragmentShader = 'uniform vec4 tunicTint;\n' + shader.fragmentShader.replace('#include <map_fragment>', glsl);
   };
 }
 // tint colour as 0..255 sRGB bytes (texture bytes are sRGB)
@@ -640,6 +666,31 @@ const VERSIONS = {
 };
 const VERSION_LABEL = { n64: 'N64', '3ds': '3DS', remake: 'Remake' };
 const loaded = {}; // version -> { child: root, adult: root }
+
+// --- Remake Goron and Zora armor (adult only): which tunic's model adult Link wears. The page's picker says
+// which slot is being edited ('kokiri' | 'goron' | 'zora'); child Link only has the Kokiri tunic.
+window.__pendingSlot = window.__pendingSlot || 'kokiri';
+function wearArmor(){
+  const set = loaded.remake;
+  if (!set || !set.armor) return;
+  const armor = set.armor[window.__pendingSlot];
+  for (const k in set.armor) set.armor[k].visible = set.armor[k] === armor;
+  for (const mesh of set.replaced) mesh.visible = !armor;
+}
+window.__wearTunic = function(slot){ window.__pendingSlot = slot; wearArmor(); };
+
+// The armor models live in their own module (app3d.js would pass the site's 20 MiB per-file limit), fetched
+// with the Remake models. Each is placed like the adult model and added to it, hidden until worn.
+async function addArmor(set){
+  const b64 = await import('./armor_remake.js');
+  set.replaced = [];
+  set.adult.traverse(function(o){ if (o.isMesh && ARMOR_REPLACES.indexOf(o.material.name) >= 0) set.replaced.push(o); });
+  set.armor = {
+    goron: await addGlb(b64.ADULT_REMAKE_GORON_GLB_B64, 'adultremakegoron', 0),
+    zora: await addGlb(b64.ADULT_REMAKE_ZORA_GLB_B64, 'adultremakezora', 0)
+  };
+  for (const k in set.armor){ set.armor[k].visible = false; set.adult.add(set.armor[k]); }
+}
 let currentVersion = 'n64';
 let switchToken = 0;
 
@@ -647,6 +698,7 @@ async function loadVersion(ver){
   if (loaded[ver]) return loaded[ver];
   const set = {};
   for (const e of VERSIONS[ver]) set[e[0]] = await addGlb(e[1], e[2], e[3]);
+  if (ver === 'remake') await addArmor(set);
   loaded[ver] = set;
   return set;
 }
@@ -667,6 +719,7 @@ function showVersion(ver, keepView){
     }
     focusModel(v, keepView);
   }
+  wearArmor();
   applyTunic(window.__pendingTunic || DEFAULT_HEX);
 }
 

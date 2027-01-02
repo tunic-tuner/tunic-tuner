@@ -166,6 +166,9 @@
   });
   function paintSlots(){
     slotsEl.hidden=tmode!=='different';
+    /* the Remake's Goron and Zora tunics are their own armor models: adult Link wears the edited slot's */
+    window.__pendingSlot=tmode==='different'?selSlot:'kokiri';
+    if(window.__wearTunic) window.__wearTunic(window.__pendingSlot);
     SLOTS.forEach(function(k){
       var b=slotBtns[k];
       b.classList.toggle('on',k===selSlot); b.setAttribute('aria-pressed',k===selSlot?'true':'false');

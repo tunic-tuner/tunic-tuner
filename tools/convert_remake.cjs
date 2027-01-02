@@ -1,8 +1,11 @@
 // Converts the Switch 2 Ocarina of Time exports (NUP Explorer .glb) into the picker's "Remake"
-// models: object_link_child_remake.glb and object_link_boy_remake.glb.
+// models: object_link_child_remake.glb and object_link_boy_remake.glb, and adult Link's Goron and Zora
+// armor: object_link_boy_remake_goron.glb and object_link_boy_remake_zora.glb. The armor files hold only
+// the armor (the game wears it over Link), placed and posed exactly like the adult model, so app3d.js
+// can swap it for the Kokiri tunic's meshes.
 //
 //   node tools/extract_remake_maps.cjs <game.nup> <dir with Player_*.glb> <maps dir>
-//   node tools/convert_remake.cjs <dir with Player_*.glb> <maps dir> [<out dir>]
+//   node tools/convert_remake.cjs <dir with the .glb exports> <maps dir> [<out dir>] [--only=child,adult,goron,zora]
 //     then open the http://127.0.0.1:... link it prints in a browser (it only compresses images)
 //   node tools/sync_b64.cjs
 //
@@ -16,17 +19,22 @@
 const fs = require('fs'), path = require('path'), http = require('http');
 const { decode } = require('./png.cjs');
 
-const [SRC, MAPS, OUT = path.join(__dirname, '..')] = process.argv.slice(2);
+const [SRC, MAPS, OUT = path.join(__dirname, '..')] = process.argv.slice(2).filter(a => !a.startsWith('--'));
+const ONLY = (process.argv.find(a => a.startsWith('--only=')) || '').slice(7).split(',').filter(Boolean);
 if (!MAPS) { console.error('usage: node tools/convert_remake.cjs <glb dir> <maps dir> [<out dir>]'); process.exit(1); }
 const PARAMS = JSON.parse(fs.readFileSync(path.join(MAPS, 'params.json')));
+// fit: the export that sets the scale and the origin (an armor is placed like the body that wears it)
+const ADULT = 'Player_Adult.Player_Adult.glb';
 const MODELS = [
-  { src: 'Player_Child.Player_Child.glb', out: 'object_link_child_remake.glb', height: 3.0 },
-  { src: 'Player_Adult.Player_Adult.glb', out: 'object_link_boy_remake.glb', height: 3.56 }
-];
+  { id: 'child', params: 'Child', src: 'Player_Child.Player_Child.glb', out: 'object_link_child_remake.glb', height: 3.0 },
+  { id: 'adult', params: 'Adult', src: ADULT, out: 'object_link_boy_remake.glb', height: 3.56 },
+  { id: 'goron', params: 'Goron', src: 'Armor_Adult_Goron.Armor_Adult_Goron.glb', fit: ADULT, out: 'object_link_boy_remake_goron.glb', height: 3.56 },
+  { id: 'zora', params: 'Zora', src: 'Armor_Adult_Zora.Armor_Adult_Zora.glb', fit: ADULT, out: 'object_link_boy_remake_zora.glb', height: 3.56 }
+].filter(m => !ONLY.length || ONLY.includes(m.id));
 // invisible in the export (alpha 0 glass/shadow layers that need the game's shaders)
 const DROP = ['Mt_EyeShadow_test', 'Mt_Eyeshadow', 'Mt_Eye_Outer'];
 // largest side of albedo+normal; everything else is at most 512
-const SIZES = [[/^(Mt_Vest_Player|Mt_Leather_Player|Mt_Leater_Upper_Player)/, 1024], [/Face|Hairs_Player|Cloth_Parts|Angin_Acs|Boots|Glove|Inner_Player|Skin_Alb|Skin_Nrm/, 768]];
+const SIZES = [[/^(Mt_Vest_Armor|Mt_Angin_Armor|Mt_Vest_Player|Mt_Leather_Player|Mt_Leater_Upper_Player)/, 1024], [/Face|Hairs_Player|Cloth_Parts|Angin_Acs|Boots|Glove|Inner_Player|Skin_Alb|Skin_Nrm/, 768]];
 // strand textures that carry their shape in brightness, not alpha: [dark colour to paint them]
 const LUMA_MASK = { 'Eyebrow_CmnTex_Chara_Alb': [92, 62, 22], 'Eyelash_CmnTex_Chara_Alb': [70, 48, 24],
   'Player_Child_Eyelashes_01_Alb': [60, 42, 22], 'Player_Child_Eyelashes_02_Alb': [60, 42, 22] };
@@ -217,10 +225,11 @@ function detailJob(name, max) {
 // ---- one model: geometry and materials; images stay job numbers until they are encoded ----
 function prepare(model) {
   const g = readGlb(path.join(SRC, model.src));
-  const params = PARAMS[/Child/.test(model.src) ? 'Child' : 'Adult'];
-  const prims = skinned(g).filter(p => !DROP.includes(g.j.materials[p.mat].name));
+  const params = PARAMS[model.params];
+  const visible = (file) => skinned(file).filter(p => !DROP.includes(file.j.materials[p.mat].name));
+  const prims = visible(g);
   const mn = [1e9, 1e9, 1e9], mx = [-1e9, -1e9, -1e9];
-  for (const p of prims) for (let i = 0; i < p.pos.length; i++) { mn[i % 3] = Math.min(mn[i % 3], p.pos[i]); mx[i % 3] = Math.max(mx[i % 3], p.pos[i]); }
+  for (const p of model.fit ? visible(readGlb(path.join(SRC, model.fit))) : prims) for (let i = 0; i < p.pos.length; i++) { mn[i % 3] = Math.min(mn[i % 3], p.pos[i]); mx[i % 3] = Math.max(mx[i % 3], p.pos[i]); }
   const scale = model.height / (mx[1] - mn[1]), shift = [(mn[0] + mx[0]) / 2, mn[1], (mn[2] + mx[2]) / 2];
   for (const p of prims) for (let i = 0; i < p.pos.length; i++) p.pos[i] = (p.pos[i] - shift[i % 3]) * scale;
 

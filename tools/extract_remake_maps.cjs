@@ -1,7 +1,10 @@
 // Pulls the surface maps NUP Explorer does not export (roughness, AO, metalness) for Link's
 // materials out of your own game package, as grey PNGs for tools/convert_remake.cjs.
 //
-//   node tools/extract_remake_maps.cjs <game.nup> <dir with Player_*.glb> <out dir outside the repo>
+//   node tools/extract_remake_maps.cjs <game.nup> <dir with Player_*.glb and Armor_*.glb> <out dir outside the repo>
+//
+// Handles whichever of the Player_Child, Player_Adult, Armor_Adult_Goron and Armor_Adult_Zora exports
+// are in the directory.
 //
 // Read-only on the game; the output is game data, so never commit it. Needs Node 22.15+ (zstd).
 // BC4 and ASTC (tools/astc.cjs) textures are decoded; the few BC1/BC7 ones are listed and skipped.
@@ -93,8 +96,12 @@ const astc = require('./astc.cjs');
 const ASTC = { 0x2d: [4, 4], 0x2e: [5, 4], 0x2f: [5, 5], 0x30: [6, 5], 0x31: [6, 6], 0x32: [8, 5], 0x33: [8, 6], 0x34: [8, 8],
   0x35: [10, 5], 0x36: [10, 6], 0x37: [10, 8], 0x38: [10, 10], 0x39: [12, 10], 0x3a: [12, 12] };
 const wanted = new Set();
-for (const f of ['Player_Child.Player_Child.glb', 'Player_Adult.Player_Adult.glb']) {
-  const b = fs.readFileSync(path.join(SRC, f));
+// export name -> its key in params.json
+const MODELS = { Player_Child: 'Child', Player_Adult: 'Adult', Armor_Adult_Goron: 'Goron', Armor_Adult_Zora: 'Zora' };
+const present = Object.keys(MODELS).filter(m => fs.existsSync(path.join(SRC, m + '.' + m + '.glb')));
+if (!present.length) { console.error('no Player_* or Armor_* export in ' + SRC); process.exit(1); }
+for (const m0 of present) {
+  const b = fs.readFileSync(path.join(SRC, m0 + '.' + m0 + '.glb'));
   for (const m of JSON.parse(b.slice(20, 20 + b.readUInt32LE(12))).materials)
     for (const t of m.extras.textures) if (/_(Rgh|AO|Mtl|Thc|Nrm|Gn0|Gn2|Gn3|Slt)$/.test(t) || process.argv.includes('--all')) wanted.add(t);
 }
@@ -114,7 +121,7 @@ for (const name of wanted) {
   console.log(name, w + 'x' + h, block ? 'ASTC ' + bw + 'x' + bh + (astc.lastBad ? ' (' + astc.lastBad + ' bad blocks)' : '') : 'BC4');
 }
 
-// Per-material shader settings from Link's BFRES, written to params.json for the converter.
+// Per-material shader settings from the models' BFRES, written to params.json for the converter.
 // Parameter names are stored only as hashes. The two used here were identified by their values:
 //   TILE  a texture transform (mode, scale x/y, rotation, move x/y): 7x7 / 9x10 on the woven cloth
 //         (its uv0 spans 0..1, the weave must repeat), 18x18 on skin (the pore detail normal)
@@ -135,6 +142,6 @@ function materialParams(b) {
   return out;
 }
 const params = {};
-for (const who of ['Child', 'Adult']) params[who] = materialParams(load('Model/Player_' + who + '.Player_' + who + '.bfres.zs'));
+for (const m of present) params[MODELS[m]] = materialParams(load('Model/' + m + '.' + m + '.bfres.zs'));
 fs.writeFileSync(path.join(OUT, 'params.json'), JSON.stringify(params, null, 1));
-console.log('params.json', Object.keys(params.Child).length, '+', Object.keys(params.Adult).length, 'materials');
+console.log('params.json', Object.entries(params).map(([k, v]) => k + ' ' + Object.keys(v).length).join(', '), 'materials');
