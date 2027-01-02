@@ -1,6 +1,6 @@
 # Lichii (OoT Remake): live tunic research
 
-Can the bridge set the Remake's tunic color while the game runs in [Lichii](https://github.com/zortos293/Lichii)? This page records the research and the four live checks of 2027-01-01. The bridge now has a [`lichii` output](#the-bridge-output-bridgelichiipy); the picker does not offer it yet (see [Live update](Live-update.md)).
+Can the bridge set the Remake's tunic color while the game runs in [Lichii](https://github.com/zortos293/Lichii)? This page records the research and the five live checks of 2027-01-01. The bridge now has a [`lichii` output](#the-bridge-output-bridgelichiipy); the picker does not offer it yet (see [Live update](Live-update.md)).
 
 ## Verdict: GO by writing textures (GO-B)
 
@@ -13,6 +13,7 @@ Can the bridge set the Remake's tunic color while the game runs in [Lichii](http
 | Recolor through texture memory | **Yes**: child and adult Link; Kokiri, Goron and Zora tunics ([outfit parts](#outfit-parts)). |
 | Survives a tunic swap, a loading zone or a save load | **Yes** on screen, but the game moves copies around: see [what invalidates a write](#what-invalidates-a-written-texture). |
 | Can the textures be found over the stub alone? | **Yes**, in a few seconds for both ages ([bridge/remake_locate.py](#finding-the-textures-bridgeremake_locatepy)). |
+| Which texture paints which part | [Outfit parts](#outfit-parts): everything Link wears is mapped, except a few textures that never showed. |
 | Still open | [Write speed, and a live check of the output's rescan rule](#what-a-real-lichii-output-still-needs). |
 
 ## Texture memory (second live check)
@@ -47,32 +48,56 @@ Why the second check saw nothing was found in the fourth: [the drawn copy loads 
 
 ## Outfit parts
 
-Fourth live check, 2027-01-01, Lichii build 457: every texture of one tunic got a different solid color at the same time (an ASTC void-extent block, or two equal 565 endpoints for BC1 and BC3; BC3 kept its alpha), then Link was looked at on the Equipment screen (turned too) and, for the child, in the world. `parts` in [`remake_pkg.TUNIC_TEXTURES`](#which-textures-are-the-tunic) records this. "Cap" is Link's hat; "vest" is the over-tunic.
+Fourth and fifth live checks, 2027-01-01, Lichii build 457: every texture of one outfit got a different solid color at the same time (an ASTC void-extent block, or two equal 565 endpoints for BC1 and BC3; BC3 kept its alpha), then Link was looked at on the Equipment screen (turned too) and, for the child, in the world. The fifth check added everything Link wears besides the tunic: boots, belts, undershirts, gauntlets and the Goron's Bracelet. `parts` in [`remake_pkg.TUNIC_TEXTURES` and `OUTFIT_TEXTURES`](#which-textures-are-the-tunic) records this. "Cap" is Link's hat; "vest" is the over-tunic.
 
-| Tunic, age | Texture | Paints | Format, block | Pixels | Bytes | Other models that use it | Most copies seen at once |
+| Outfit, age | Texture | Paints | Format, block | Pixels | Bytes | Other models that use it | Most copies seen at once |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | Kokiri, child | `Angin_Tile_A_Alb` | sleeves, skirt, cap | BC3, 4x4 | 512² | 351,744 | adult Link, Mido, the Kokiri bed, the fairy ocarina holder, the child and adult armor items, Link's Op and Dark variants | 2 |
-| Kokiri, child | `Angin_Tile_A_Dark_Alb` | not seen (the shorts material, under the skirt) | ASTC 5x4 | 512² | 288,256 | Saria, a child's hat, the Op Link | 2 |
+| Kokiri, child | `Angin_Tile_A_Dark_Alb` | shorts, under the skirt (seen mid-roll) | ASTC 5x4 | 512² | 288,256 | Saria, a child's hat, the Op Link | 2 |
 | Kokiri, child | `Mt_Vest_Player_Child_Alb` | vest, the cap's front band | ASTC 10x8 | 1536² | 647,168 | a child's hat, the child armor item, the Op Link | 2 |
 | Kokiri, child | `Mt_Cloth_Parts_Player_Child_Alb` | trim: sleeve cuffs, hem fringe, collar lacing, cap edge and pattern | ASTC 8x5 | 768² | 331,776 | as above | 2 |
-| Kokiri, child | `Mt_PantsParts_Player_Child_Alb` | not seen (shorts trim) | BC1, 4x4 | 256² | 46,080 | the Op Link | 2 |
-| Kokiri, adult | `Mt_Vest_Player_Adult_Alb` | vest | ASTC 8x8 | 1536² | 790,016 | the adult armor item, the Dark Link | 2 (one at a time in a scan) |
+| Kokiri, child | `Mt_PantsParts_Player_Child_Alb` | shorts trim (the hem of the legs) | BC1, 4x4 | 256² | 46,080 | the Op Link | 2 |
+| Kokiri, adult | `Mt_Vest_Player_Adult_Alb` | vest, the cap's front band | ASTC 8x8 | 1536² | 790,016 | the adult armor item, the Dark Link | 2 (one at a time in a scan) |
 | Kokiri, adult | `Angin_Tile_A_Alb` | sleeves, skirt, cap | BC3 | 512² | 351,744 | see above | 2 |
 | Kokiri, adult | `Mt_Angin_Acs_Player_Adult_Alb` | trim: collar, cuffs, hem fringe, cap pattern | BC1 | 768² | 396,288 | the adult armor item, the Dark Link | 2 |
 | Goron | `Mt_Angin_Armor_Adult_Goron_Alb` | sleeves, skirt panels, cap | ASTC 8x6 | 1024² | 486,400 | the Goron armor item | 2 |
-| Goron | `Mt_Vest_Armor_Adult_Goron_Alb` | vest (with the stone plates) | ASTC 8x6 | 1536² | 1,051,136 | the Goron armor item | 2 |
-| Goron | `Mt_Inner_Armor_Adult_Goron_Alb` | undershirt sleeves and collar, leggings | ASTC 10x10 | 768² | 142,336 | none | 1 |
-| Goron | `Mt_Leater_Upper_Armor_Adult_Goron_Alb` | belt, shoulder strap, pouch | ASTC 8x6 | 768² | 264,704 | the Goron armor item | 1 |
-| Goron | `Mt_HoodAcs_Armor_Adult_Goron_Alb` | earring, buckle ring | ASTC 8x6 | 512² | 125,952 | the Goron armor item | 1 |
+| Goron | `Mt_Vest_Armor_Adult_Goron_Alb` | vest (with the stone plates), the cap's front band | ASTC 8x6 | 1536² | 1,051,136 | the Goron armor item | 2 |
+| Goron | `Mt_Inner_Armor_Adult_Goron_Alb` | undershirt sleeves and collar, leggings | ASTC 10x10 | 768² | 142,336 | none | 2 |
+| Goron | `Mt_Leater_Upper_Armor_Adult_Goron_Alb` | belt, shoulder strap, pouch | ASTC 8x6 | 768² | 264,704 | the Goron armor item | 2 |
+| Goron | `Mt_HoodAcs_Armor_Adult_Goron_Alb` | earring, buckle ring, the beads on the cap's band | ASTC 8x6 | 512² | 125,952 | the Goron armor item | 2 |
 | Zora | `Mt_Angin_Armor_Adult_Zora_Alb` | sleeves, skirt, cap | ASTC 8x6 | 1536² | 1,051,136 | the Zora armor item | 2 |
-| Zora | `Mt_Vest_Armor_Adult_Zora_Alb` | vest | ASTC 8x6 | 1024² | 486,400 | the Zora armor item | 2 |
+| Zora | `Mt_Vest_Armor_Adult_Zora_Alb` | vest, the cap's front band | ASTC 8x6 | 1024² | 486,400 | the Zora armor item | 2 |
 | Zora | `Mt_Angin_Acs_Armor_Adult_Zora_Alb` | trim: collar lacing, cap pattern | ASTC 10x8 | 768² | 167,936 | the Zora armor item | 2 |
-| Zora | `Mt_Inner_Armor_Adult_Zora_Alb` | not confirmed (the shirt sleeves and leggings never changed) | ASTC 10x8 | 768² | 167,936 | none | 3 addresses in all |
-| Zora | `Mt_Leater_Upper_Armor_Adult_Zora_Alb` | belt, shoulder strap, pouch | ASTC 8x8 | 768² | 200,192 | the Zora armor item | 1 |
-| Zora | `Mt_Parts_Armor_Adult_Zora_Alb` | hem ornaments | ASTC 8x6 | 512² | 125,952 | the Zora armor item | 1 |
+| Zora | `Mt_Inner_Armor_Adult_Zora_Alb` | undershirt sleeves and collar, leggings | ASTC 10x8 | 768² | 167,936 | none | 3 addresses in all |
+| Zora | `Mt_Leater_Upper_Armor_Adult_Zora_Alb` | belt, shoulder strap, pouch | ASTC 8x8 | 768² | 200,192 | the Zora armor item | 2 |
+| Zora | `Mt_Parts_Armor_Adult_Zora_Alb` | hem ornaments | ASTC 8x6 | 512² | 125,952 | the Zora armor item | 2 |
+| Kokiri, child | `Mt_Leather_Player_Child_Alb` | belt, shoulder strap, pouch, boots | ASTC 8x5 | 1536² | 1,290,240 | the child armor item, the Op Link | 2 |
+| Kokiri, child | `Mt_Feather_Player_Child_Alb` | not seen | BC1 | 384² | 101,376 | none | 2 |
+| Kokiri, adult | `Mt_Inner_Player_Adult_Alb` | undershirt sleeves and collar, leggings | ASTC 8x8 | 1152² | 452,096 | the Dark Link | 2 |
+| Kokiri, adult | `Mt_Leater_Upper_Player_Adult_Alb` | belt, shoulder strap, pouch | ASTC 8x5 | 1152² | 726,528 | the adult armor item, the Dark Link | 2 |
+| Kokiri, adult | `Mt_Boots_Player_Adult_Alb` | boots | ASTC 8x5 | 768² | 331,776 | the Dark Link | 2 |
+| Kokiri, adult | `Mt_Glove_Player_Adult_Alb` | not seen (the gauntlets cover the hands) | ASTC 8x6 | 768² | 264,704 | the Dark Link | 2 |
+| Kokiri, adult | `Mt_Feather_Player_Adult_Alb` | the feather on the cap | BC1 | 384² | 101,376 | the Kokiri armor model, the Dark Link | 2 |
+| Goron | `Mt_Beads_Armor_Adult_Goron_Alb` | embroidery on the vest and the cap | ASTC 8x8 | 512² | 90,112 | the Goron armor item | 2 |
+| Goron | `Mt_Beads_B_Armor_Adult_Goron_Alb` | not seen | ASTC 8x6 | 768² | 264,704 | the Goron armor item | 2 |
+| Zora | `Mt_Feather_Armor_Adult_Zora_Alb` | not seen | BC1 | 384² | 101,376 | none | 2 |
+| Bracelet, child | `Mt_Item_Gauntlet_Goron_Alb` | the Goron's Bracelet | ASTC 8x6 | 576² | 152,576 | none (the item's own model) | 2 |
+| Iron Boots | `Mt_Boots_Armor_Adult_HeavyBoot_Alb` | the Iron Boots | ASTC 8x6 | 768² | 264,704 | none | 2 |
+| Hover Boots | `Mt_Boots_Armor_Adult_HoverBoot_Alb` | the Hover Boots | ASTC 8x6 | 960² | 415,232 | none | 2 |
+| Hover Boots | `Mt_Boots_TransParent_Armor_Adult_HoverBoot_Alb` | the rims of the see-through toe domes | ASTC 8x6 | 384² | 68,096 | none | 2 |
+| Gauntlets | `Mt_Glove_Armor_Adult_Gauntlet_Silver_Alb` | the gloves under the gauntlets | ASTC 8x6 | 768² | 264,704 | both gauntlet models | 2 |
+| Gauntlets | `Mt_Silver_Armor_Adult_Gauntlet_Silver_Alb` | forearm plates | ASTC 8x8 | 576² | 120,320 | both gauntlet models | 2 |
+| Golden Gauntlets | `Mt_Gold_Armor_Adult_Gauntlet_Gold_Alb` | the gold plates | ASTC 10x8 | 576² | 100,864 | none | 2 |
 
 - **Where copies are:** one in the heap and one in the alias region, usually; every address seen was a multiple of 0x200. Addresses change on every launch and also while the game runs.
+- **The child has no gloves and no separate undershirt:** the package's child materials have neither (the collar lacing is part of the trim). The child's boots are the same leather texture as the belt.
+- **Gauntlets cannot be taken off** on this save (the strength upgrade), so the adult's own glove texture was never visible, and the Silver Gauntlets were not seen on their own; their two textures are also in the Golden model, which was seen.
+- The masks (`Armor_Child_Mask_*`), the accessories (Bunny Hood, goggles), shields, swords and the quiver are not clothing and are not listed.
 - The shared list is from the model files of the package (which names the texture), not from looking at those models in the game. The child and adult cloth weave being one texture was seen: a child recolor stayed on adult Link after loading the adult save.
+
+### The Zora undershirt
+
+The fourth check wrote `Mt_Inner_Armor_Adult_Zora_Alb` and saw nothing change. In the fifth, the search was repeated until the set of copies held for 10 s, writing every copy: both copies turned the undershirt sleeves, collar and leggings. The miss was most likely the late copy below; that was not tested on its own.
 
 ### The Goron "nothing visible" puzzle
 
@@ -97,9 +122,10 @@ Written copies were checked with `is_current` (what was written) and on screen.
 | Loading zone (Castle Town to the Temple of Time) | The heap copies of four child textures stayed; the cloth weave and all the alias copies had gone | Color held |
 | Loading a save, child to adult | The five child heap copies stayed | Color held, on adult Link's shared weave too |
 | Title screen, then loading a save | The copies still held what was written; moved copies too | Color held (the cap kept a test color) |
+| Loading a save, adult to child | The child heap copies and the adult ones stayed; the alias copies had gone | Color held on the child (the Goron's Bracelet copy had moved, with its color) |
 | Lichii restart | Everything new | The game's own colors |
 
-Not checked: a switch from an adult save back to a child save with writes in place.
+A copy written with one solid color cannot be found again once moved: the locator skips flat pieces (every solid-color texture is all flat). The bridge writes recolored textures, which keep the weave, so its search for the last written bytes still works.
 
 #### The rule for the output
 
@@ -220,6 +246,7 @@ vest.mips                                      # per level: offset, size, width,
 - `Angin_Tile_A_Alb` is the cloth weave of both child and adult Link, so recoloring it changes both.
 - Goron and Zora are adult armor models. A recolor rewrites only their "yes" textures: the Goron's red cloth (`Angin`, `Vest`) and the Zora's blue (`Angin`, `Vest`, `Angin_Acs`). The rest are the undershirt, leather, metal and ornaments, which keep their colors like Link's belts and white undershirt do.
 - All of them have been seen in memory ([outfit parts](#outfit-parts)). `parts` in `TunicTexture` names what each paints.
+- `OUTFIT_TEXTURES` is a sibling table, with the same row type, for everything else Link wears: leather, boots, linen, feathers, the beads, gauntlets and the bracelet. Its keys are a tunic and age as above, plus `('equipment', 'child'/'adult')`. Every row is `colored=False`, so the bridge's tunic color never writes it; a per-part recolor can. Its sizes are in the [outfit parts](#outfit-parts) table.
 
 ## Finding the textures: `bridge/remake_locate.py`
 
@@ -452,6 +479,7 @@ A connection is not the missing piece: the stub already provides one, so no mod 
 
 ## What the research changed on the test PC
 
+- Fifth live check, 2027-01-01 (the rest of the outfit): `qt-config.ini` had `use_gdbstub` turned on and `check_for_updates` turned off, then was **restored** from `qt-config.ini.bak-2027-01-01-tp154` (left next to it). The child and adult saves were loaded and boots and tunics equipped with controller input; **nothing was saved, and no autosave happened** (every file in the save folder matches the copy made first, `Backups/tp154-lichii-saves-2027-01-01`). Texture writes were undone where the copies were still there; Lichii was then closed by stopping its process, which discards the rest.
 - Fourth live check, 2027-01-01 (outfit parts): `qt-config.ini` had `use_gdbstub` turned on and `check_for_updates` turned off, then was **restored** from `qt-config.ini.bak-2027-01-01-tp151` (left next to it). Saves were loaded with controller input and tunics equipped; nothing was saved by hand. Walking into the Temple of Time made **the game autosave over the oldest autosave** (slot 2, from 8 November 2026) and rewrite `option.sav`; both were put back from a copy made first, and every file in the save folder matched it afterwards. The copy is `Backups/tp151-lichii-saves-2027-01-01`, with the session's own autosave beside it in `…-session-autosave`. Lichii was restarted once for the restart test and closed at the end; texture writes were undone where the copies were still there.
 - Seen once and not explained: after texture writes, a reload to the title screen drew the Continue button's highlight as stripes. It was normal after the restart.
 - The output's live check, 2027-01-01: `qt-config.ini` had `use_gdbstub` turned on and `check_for_updates` turned off, then was **restored** from `qt-config.ini.bak-2027-01-01-tp148` (left next to it). Nothing was saved by hand; Lichii was closed afterwards and all memory writes had been undone. The game's `account.sav` was rewritten while it ran.
