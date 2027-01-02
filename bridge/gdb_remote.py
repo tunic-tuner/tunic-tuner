@@ -260,6 +260,27 @@ class GdbRemote:
             out += part
         return bytes(out)
 
+    def read_many(self, addresses, size, window=256):
+        """Many small reads of `size` bytes, `window` requests in flight at once: yields the bytes of each
+        address in turn, or None where it is not mapped. Without no-ack mode they go one at a time."""
+        addresses = list(addresses)
+        if not self.no_ack: window = 1
+        for i in range(0, len(addresses), window):
+            batch = addresses[i:i + window]
+            if self.no_ack:
+                self._send_raw(b''.join(frame(b'm%x,%x' % (a, size)) for a in batch))
+            else:
+                self._send(b'm%x,%x' % (batch[0], size))
+            out = []    # all replies are taken off the wire before the caller may send anything else
+            for a in batch:
+                r = self._reply()
+                if r[:1] == b'E' and len(r) == 3: out.append(None); continue
+                try: part = bytes.fromhex(r.decode('ascii'))
+                except (ValueError, UnicodeDecodeError) as e: raise GdbProtocolError('bad read reply %r' % r[:20]) from e
+                if len(part) != size: raise GdbProtocolError('asked for %d bytes at 0x%x, got %d' % (size, a, len(part)))
+                out.append(part)
+            yield from out
+
     def write_memory(self, addr, data):
         data = bytes(data)
         stopped = self.stop_for_write and self.running

@@ -16,19 +16,22 @@ from collections import namedtuple
 
 from . import gdb_remote, remake_pkg
 
-__all__ = ['ALIGNMENT', 'CHUNK', 'Region', 'ScanResult', 'Partial', 'parse_mappings', 'scan_ranges',
-           'signature', 'locate', 'is_current']
+__all__ = ['ALIGNMENT', 'PIECE', 'CONFIRM_CHUNK', 'Region', 'ScanResult', 'Partial', 'parse_mappings',
+           'scan_ranges', 'stride_for', 'locate', 'is_current']
 
+CONFIRM_CHUNK = 1 << 16      # bytes per `m` packet for a whole-texture compare: the fastest measured live
 ALIGNMENT = 0x200            # the .bntx data alignment of every tunic texture, and of every copy seen
-CHUNK = 1 << 20              # bytes per `m` packet while scanning: the stub sends any size in one reply
-SIGNATURE_SIZE = remake_pkg.SIGNATURE_SIZE
-_MIN_VARIETY = 16            # distinct byte values a signature needs: flat blocks match all over memory
+PIECE = 64                   # bytes per sample
+_MIN_VARIETY = 8             # distinct byte values a piece needs to be looked for: flat blocks match anywhere
+_MAX_REPEATS = 4             # a piece found in more places than this within one set says nothing
+_BATCH = 4096                # samples between progress reports
 
 Region = namedtuple('Region', 'start end perm state')        # end is one past the last byte
-# a signature hit whose bytes are not the whole texture; `same` is the share of 16-byte blocks that match
+# a sampled piece that matched but whose whole texture does not; `same` is the share of 16-byte blocks that match
 Partial = namedtuple('Partial', 'name address same')
-# copies: {name: [addresses]}; bytes_read counts the scan, confirm_bytes the whole-texture compares
-ScanResult = namedtuple('ScanResult', 'copies partials seconds bytes_read confirm_bytes ranges skipped_bytes')
+# copies: {name: [addresses]}; bytes_read counts the samples, confirm_bytes the whole-texture compares;
+# unmapped is the number of samples that could not be read
+ScanResult = namedtuple('ScanResult', 'copies partials seconds stride samples bytes_read confirm_bytes ranges unmapped')
 
 _MAPPING = re.compile(r'^\s*(0x[0-9a-fA-F]+)\s*-\s*(0x[0-9a-fA-F]+)\s+([r-][w-][x-]|---| {3})\s+(\S+)')
 _NOT_DATA = ('Free', 'Inaccessible', 'Io', 'Static', 'Code', 'CodeData', 'Stack', 'KernelStack')
@@ -67,12 +70,30 @@ def scan_ranges(mappings, info):
     return out
 
 
-def signature(data):
-    """(offset, bytes): the first 64-byte piece of `data` varied enough to search for (the start, if none is)."""
-    for at in range(0, len(data) - SIGNATURE_SIZE + 1, SIGNATURE_SIZE):
-        if len(set(data[at:at + SIGNATURE_SIZE])) >= _MIN_VARIETY:
-            return at, data[at:at + SIGNATURE_SIZE]
-    return 0, data[:SIGNATURE_SIZE]
+def _pieces(data):
+    """The usable pieces of one texture: [(offset, bytes)] at every aligned offset that is not too flat."""
+    out = []
+    for at in range(0, len(data) - PIECE + 1, ALIGNMENT):
+        piece = data[at:at + PIECE]
+        if len(set(piece)) >= _MIN_VARIETY:
+            out.append((at, piece))
+    return out
+
+
+def stride_for(datas):
+    """The widest sampling step (a multiple of the alignment) at which every copy of every texture, wherever
+    it starts, has one of its usable pieces sampled."""
+    best = None
+    for data in datas:
+        good = [False] * max(1, (len(data) - PIECE) // ALIGNMENT + 1)
+        for at, _ in _pieces(data):
+            good[at // ALIGNMENT] = True
+        # a copy is sampled at offsets phase, phase + step, ...: each phase needs a usable piece
+        step = min(len(good), best or len(good))
+        while step > 1 and not all(any(good[phase::step]) for phase in range(step)):
+            step -= 1
+        best = step
+    return (best or 1) * ALIGNMENT
 
 
 def _same(a, b):
@@ -80,7 +101,7 @@ def _same(a, b):
     return sum(a[i:i + 16] == b[i:i + 16] for i in blocks) / len(blocks)
 
 
-def _read(gdb, address, size, chunk):
+def _read(gdb, address, size, chunk=None):
     """The bytes, or None if any of them is not mapped."""
     try:
         return gdb.read_memory(address, size, chunk=chunk)
@@ -88,69 +109,52 @@ def _read(gdb, address, size, chunk):
         return None
 
 
-def locate(gdb, textures, ranges=None, chunk=CHUNK, progress=None):
-    """Every in-memory copy of each texture.
+def locate(gdb, textures, ranges=None, stride=None, progress=None):
+    """Every in-memory copy of each texture. Nothing is written.
 
     textures: {name: Texture or its bytes}. ranges: [(start, end)], default what `get mappings` suggests.
-    progress(done_bytes, total_bytes) is called after each chunk. Nothing is written.
+    stride: bytes between samples, default `stride_for` the textures. progress(done, total) counts samples.
     """
     began = time.monotonic()
+    datas = {name: getattr(t, 'data', t) for name, t in textures.items()}
     if ranges is None:
         ranges = scan_ranges(parse_mappings(gdb.monitor('get mappings')), gdb.info())
-    wanted = {}
-    for name, t in textures.items():
-        data = getattr(t, 'data', t)
-        wanted[name] = (data,) + signature(data)
-    copies, partials = {n: [] for n in wanted}, []
-    bytes_read = confirm_bytes = skipped = done = 0
-    total = sum(e - s for s, e in ranges)
-    overlap = SIGNATURE_SIZE - 1
+    stride = stride or stride_for(datas.values())
+    index = {}
+    for name, data in datas.items():
+        for offset, piece in _pieces(data):
+            index.setdefault(piece, []).append((name, offset))
+    index = {piece: where for piece, where in index.items() if len(where) <= _MAX_REPEATS * len(datas)}
 
-    for start, end in ranges:
-        tail, at = b'', start
-        while at < end:
-            size = min(chunk, end - at)
-            block = _read(gdb, at, size, chunk)
-            if block is not None:
-                bytes_read += size
-                pieces = [(at - len(tail), tail + block)]
-            else:       # unmapped since the mappings were listed: keep what can still be read, page by page
-                pieces, run = [], bytearray(tail)
-                run_at = at - len(tail)
-                for page in range(at, at + size, 0x1000):
-                    piece = _read(gdb, page, min(0x1000, at + size - page), chunk)
-                    if piece is None:
-                        skipped += min(0x1000, at + size - page)
-                        pieces.append((run_at, bytes(run)))
-                        run, run_at = bytearray(), page + 0x1000
-                    else:
-                        run += piece
-                        bytes_read += len(piece)
-                pieces.append((run_at, bytes(run)))
-            # carried into the next chunk, unless a hole ends this one
-            base, last = pieces[-1]
-            tail = last[-overlap:] if base + len(last) == at + size else b''
-            for base, buf in pieces:
-                for name, (data, offset, sig) in wanted.items():
-                    i = buf.find(sig)
-                    while i >= 0:
-                        address = base + i - offset
-                        # a signature lies whole in one buffer at most once: the overlap is one byte short of it
-                        if address % ALIGNMENT == 0 and address >= start and address + len(data) <= end:
-                            found = _read(gdb, address, len(data), chunk)
-                            if found is not None:
-                                confirm_bytes += len(found)
-                                if found == data:
-                                    copies[name].append(address)
-                                else:
-                                    partials.append(Partial(name, address, _same(found, data)))
-                        i = buf.find(sig, i + 1)
-            at += size
-            done += size
-            if progress:
-                progress(done, total)
-    return ScanResult({n: sorted(a) for n, a in copies.items()}, partials, time.monotonic() - began,
-                      bytes_read, confirm_bytes, ranges, skipped)
+    # samples at multiples of the stride, which is aligned, so each falls on an aligned offset of any copy
+    spans = [range((start + stride - 1) // stride * stride, end - PIECE + 1, stride) for start, end in ranges]
+    addresses = [a for span in spans for a in span]
+    candidates, unmapped = [], 0
+    for at in range(0, len(addresses), _BATCH):
+        batch = addresses[at:at + _BATCH]
+        for address, piece in zip(batch, gdb.read_many(batch, PIECE)):
+            if piece is None:
+                unmapped += 1
+            elif piece in index:
+                candidates += [(name, address - offset) for name, offset in index[piece]]
+        if progress:
+            progress(at + len(batch), len(addresses))
+
+    copies, partials, confirm_bytes = {n: [] for n in datas}, [], 0
+    for name, address in sorted(set(candidates), key=lambda c: (c[1], c[0])):
+        data = datas[name]
+        if not any(start <= address and address + len(data) <= end for start, end in ranges):
+            continue
+        found = _read(gdb, address, len(data), CONFIRM_CHUNK)
+        if found is None:
+            continue
+        confirm_bytes += len(found)
+        if found == data:
+            copies[name].append(address)
+        else:
+            partials.append(Partial(name, address, _same(found, data)))
+    return ScanResult(copies, partials, time.monotonic() - began, stride, len(addresses),
+                      (len(addresses) - unmapped) * PIECE, confirm_bytes, ranges, unmapped)
 
 
 def is_current(gdb, address, expected):
@@ -159,7 +163,7 @@ def is_current(gdb, address, expected):
     expected: the texture's bytes as they should be now (the original, or what was last written over it).
     False means scan again: the scene, the age or the tunic changed and the memory holds something else.
     """
-    want = getattr(expected, 'data', expected)[:SIGNATURE_SIZE]
+    want = getattr(expected, 'data', expected)[:PIECE]
     return _read(gdb, address, len(want), len(want)) == want
 
 
@@ -170,17 +174,17 @@ def main(argv=None):
     p.add_argument('age', choices=('child', 'adult'))
     p.add_argument('--host', default='127.0.0.1')
     p.add_argument('--port', type=int, default=6543)
-    p.add_argument('--chunk', type=int, default=CHUNK)
+    p.add_argument('--stride', type=lambda v: int(v, 0), help='bytes between samples (default: as wide as is safe)')
     a = p.parse_args(argv)
     textures = remake_pkg.read_tunic_textures(a.nup, a.tunic, a.age)
     with gdb_remote.GdbRemote(a.host, a.port, timeout=30) as gdb:
-        r = locate(gdb, textures, chunk=a.chunk)
+        r = locate(gdb, textures, stride=a.stride)
     for name, addresses in r.copies.items():
         print('%-42s %d %s' % (name, len(addresses), ' '.join('0x%x' % x for x in addresses)))
     for x in r.partials:
         print('partial %-34s 0x%x %.1f%% the same' % (x.name, x.address, x.same * 100))
-    print('%d ranges, %.0f MB scanned + %.1f MB compared in %.1f s (%.0f MB not readable)'
-          % (len(r.ranges), r.bytes_read / 1e6, r.confirm_bytes / 1e6, r.seconds, r.skipped_bytes / 1e6))
+    print('%d ranges, a sample every %d KB: %d samples, %.1f MB read in %.1f s (%d samples unmapped)'
+          % (len(r.ranges), r.stride // 1024, r.samples, (r.bytes_read + r.confirm_bytes) / 1e6, r.seconds, r.unmapped))
 
 
 if __name__ == '__main__':

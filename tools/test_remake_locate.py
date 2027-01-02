@@ -7,7 +7,6 @@ from bridge import remake_locate as loc
 from tools import test_gdb_remote as fake
 
 HEAP, ALIAS = 0x2106000000, 0x1106000000
-CHUNK = 0x4000
 
 
 def noise(n, seed):
@@ -85,7 +84,7 @@ class Locate(unittest.TestCase):
         self.addCleanup(self.gdb.close)
 
     def find(self, textures=None, **kw):
-        return loc.locate(self.gdb, textures or {'tex': TEX}, chunk=CHUNK, **kw)
+        return loc.locate(self.gdb, textures or {'tex': TEX}, **kw)
 
     def reads(self):
         return [tuple(int(x, 16) for x in p[1:].split(b',')) for p in self.stub.log if p[:1] == b'm']
@@ -94,38 +93,41 @@ class Locate(unittest.TestCase):
         self.assertEqual(self.find().ranges, [(HEAP, HEAP + 0x20000), (HEAP + 0x40000, HEAP + 0x48000),
                                               (ALIAS, ALIAS + 0x8000)])
 
-    def test_not_found(self):
+    def test_not_found_reads_only_samples(self):
         r = self.find()
         self.assertEqual((r.copies, r.partials), ({'tex': []}, []))
-        self.assertEqual(r.bytes_read, 0x20000 + 0x8000 + 0x8000)
-        self.assertEqual(r.skipped_bytes, 0)
+        self.assertEqual(r.stride, loc.stride_for([TEX]))
+        self.assertEqual(r.samples, len(self.reads()))
+        self.assertEqual({n for _, n in self.reads()}, {64})
+        self.assertLess(r.bytes_read, 0x30000 // 50)
+        self.assertEqual((r.confirm_bytes, r.unmapped), (0, 0))
 
     def test_every_copy_of_every_texture(self):
         at = [HEAP + 0x200, HEAP + 0x44e00, ALIAS + 0x1000]
         for a in at:
             self.stub.put(a, TEX)
         self.stub.put(HEAP + 0x8000, OTHER)
-        r = self.find({'tex': TEX, 'other': OTHER, 'missing': noise(0x400, 3)})
+        r = self.find({'tex': TEX, 'other': OTHER, 'missing': noise(0x2000, 3)})
         self.assertEqual(r.copies, {'tex': sorted(at), 'other': [HEAP + 0x8000], 'missing': []})
         self.assertEqual(r.confirm_bytes, 3 * len(TEX) + len(OTHER))
+        self.assertEqual(r.partials, [])
 
-    def test_chunk_and_mapping_boundaries(self):
-        data = bytes(0x1e0) + noise(0x400, 5)          # a flat start, so the signature is further in
-        self.assertEqual(loc.signature(data)[0], 0x1c0)
-        straddle = HEAP + 0x3e00                       # its signature is at 0x3fc0..0x4000
-        tex = noise(0x300, 4)
-        across = HEAP + 0x10000 - 0x200                # over two mappings (and a chunk boundary)
-        self.stub.put(straddle, data)
-        self.stub.put(across, tex)
-        r = loc.locate(self.gdb, {'a': data, 'b': tex}, chunk=0x3fe0)   # a chunk ends inside the signature
-        self.assertEqual(r.copies, {'a': [straddle], 'b': [across]})
+    def test_found_wherever_it_starts(self):
+        # flat stretches make the stride narrower, never a copy missed
+        data = noise(0x400, 5) + bytes(0x1200) + noise(0x600, 6) + bytes(0x800)
+        step = loc.stride_for([data])
+        self.assertLess(step, len(data))
+        for a in range(HEAP + 0x2000, HEAP + 0x2000 + step + 0x400, 0x200):
+            self.stub.put(a, data)
+            self.assertEqual(loc.locate(self.gdb, {'d': data}).copies, {'d': [a]}, hex(a))
+            self.stub.put(a, bytes(len(data)))
 
-    def test_a_copy_is_counted_once_whatever_the_chunk_size(self):
-        for a in (HEAP + 0x3e00, HEAP + 0x4000, ALIAS):
-            self.stub.put(a, TEX[:0x200])
-        for chunk in (0x200, 0x230, 0x4000, 0x100000):
-            r = loc.locate(self.gdb, {'t': TEX[:0x200]}, chunk=chunk)
-            self.assertEqual(r.copies, {'t': [ALIAS, HEAP + 0x3e00, HEAP + 0x4000]}, hex(chunk))
+    def test_copy_across_mappings_and_at_the_end_of_a_range(self):
+        across = HEAP + 0x10000 - 0x200
+        last = HEAP + 0x48000 - len(OTHER)
+        self.stub.put(across, TEX)
+        self.stub.put(last, OTHER)
+        self.assertEqual(self.find({'a': TEX, 'b': OTHER}).copies, {'a': [across], 'b': [last]})
 
     def test_only_aligned_copies(self):
         self.stub.put(HEAP + 0x1010, TEX)
@@ -144,16 +146,16 @@ class Locate(unittest.TestCase):
         self.stub.maps = [[HEAP, bytearray(0x5000), 'rw-', 'Normal'], [HEAP + 0x6000, bytearray(0xa000), 'rw-', 'Normal']]
         self.stub.put(HEAP + 0x3e00, TEX[:0x1200])         # ends where the hole begins
         self.stub.put(HEAP + 0x6000, OTHER)
-        r = self.find({'t': TEX[:0x1200], 'o': OTHER})
+        r = self.find({'t': TEX[:0x1200], 'o': OTHER}, stride=0x400)
         self.assertEqual(r.copies, {'t': [HEAP + 0x3e00], 'o': [HEAP + 0x6000]})
-        self.assertEqual(r.skipped_bytes, 0x1000)
+        self.assertGreater(r.unmapped, 0)
 
     def test_progress_and_explicit_ranges(self):
         seen = []
         self.stub.put(HEAP + 0x200, TEX)
-        r = self.find(ranges=[(HEAP, HEAP + 0x8000)], progress=lambda done, total: seen.append((done, total)))
+        r = self.find(ranges=[(HEAP, HEAP + 0x8000)], stride=0x400, progress=lambda d, t: seen.append((d, t)))
         self.assertEqual(r.copies, {'tex': [HEAP + 0x200]})
-        self.assertEqual(seen, [(0x4000, 0x8000), (0x8000, 0x8000)])
+        self.assertEqual(seen, [(32, 32)])
 
     def test_writes_nothing(self):
         self.stub.put(HEAP, TEX); self.find()
@@ -167,6 +169,28 @@ class Locate(unittest.TestCase):
         self.assertFalse(loc.is_current(self.gdb, HEAP + 0x200, TEX))
         self.assertTrue(loc.is_current(self.gdb, HEAP + 0x200, OTHER))
         self.assertFalse(loc.is_current(self.gdb, HEAP + 0x900000, TEX))   # unmapped
+
+
+class Stride(unittest.TestCase):
+    def test_widest_step_that_samples_every_start(self):
+        self.assertEqual(loc.stride_for([noise(0x2000, 1)]), 0x2000)
+        self.assertEqual(loc.stride_for([noise(0x2000, 1), noise(0x800, 2)]), 0x800)
+        half_flat = noise(0x1000, 3) + bytes(0x1000)
+        self.assertEqual(loc.stride_for([half_flat]), 0x1000)
+        self.assertEqual(loc.stride_for([bytes(0x1000)]), 0x200)       # nothing to tell apart: every aligned spot
+
+
+class ReadMany(unittest.TestCase):
+    def test_pipelined_and_one_at_a_time(self):
+        for no_ack in (True, False):
+            stub = MapStub([(HEAP, 0x1000, 'rw-', 'Normal')]); stub.offer_no_ack = no_ack
+            stub.start(); self.addCleanup(stub.close)
+            stub.put(HEAP, noise(0x1000, 4))
+            with g.GdbRemote('127.0.0.1', stub.port, timeout=2) as gdb:
+                want = [noise(0x1000, 4)[i:i + 64] for i in range(0, 0x1000, 0x100)] + [None, noise(0x1000, 4)[:64]]
+                at = [HEAP + i for i in range(0, 0x1000, 0x100)] + [HEAP + 0x5000, HEAP]
+                self.assertEqual(list(gdb.read_many(at, 64, window=5)), want)
+                self.assertEqual(gdb.read_memory(HEAP, 4), noise(0x1000, 4)[:4])   # nothing left on the wire
 
 
 class LongReplies(unittest.TestCase):
