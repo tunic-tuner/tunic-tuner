@@ -14,8 +14,7 @@ Tick **Live** in the picker and the tunic changes in the running game while you 
 | Ocarina of Time (PC port) | Ship of Harkinian 9.x | [Ship of Harkinian](Ship-of-Harkinian.md) |
 | Ocarina of Time 3D (Europe, USA Rev 1) | Azahar | [Azahar (3DS)](Azahar.md) |
 | Ocarina of Time (N64 NTSC-U 1.2) | Project64 4.x (Windows) | [Project64](Project64.md) |
-
-The Switch 2 remake models are preview only: no live update.
+| Ocarina of Time Switch 2 remake (1.1.1), on PC | Lichii build 457 | [Lichii](Lichii.md) |
 
 ## The bridge
 - **Tunic Bridge app (recommended):** download `TunicBridge-windows.zip` (unzip it, then start `TunicBridge.exe` inside; if Windows warns, see [Windows says it's a virus](../app/README.md#windows-says-its-a-virus)) or `TunicBridge-linux-x86_64` from the [latest release](https://github.com/tunic-tuner/tunic-tuner/releases/latest) and start it. No Python, no terminal; a settings page (`http://127.0.0.1:8814/`) and a tray icon. Every setting below is on that page: see [app/README.md](../app/README.md).
@@ -29,4 +28,4 @@ The Switch 2 remake models are preview only: no live update.
 - **From the hosted picker:** Chrome, Edge and Firefox ask once whether the site may "access other apps and services on this device" (address-bar prompt, or Site settings > Apps on device); allow it. **Safari blocks this from a hosted page**; use the local picker (`Start.bat` or Docker) instead.
 
 ## Which game gets the color
-The picker sends to the game picked in its *Game* list. Colors from [Twitch](Twitch-chat.md) go to the game last used, if it still answers; otherwise Ship of Harkinian if connected, else RetroArch with a supported game, else Azahar with Ocarina of Time 3D, else Project64 if its script is connected.
+The picker sends to the game picked in its *Game* list. Colors from [Twitch](Twitch-chat.md) go to the game last used, if it still answers; otherwise Ship of Harkinian if connected, else RetroArch with a supported game, else Azahar with Ocarina of Time 3D, else Project64 if its script is connected, else Lichii if the bridge is connected to it.

@@ -1,6 +1,6 @@
 # Tunic Bridge app
 
-The default way to run the live bridge (the `bridge/` package): a settings page and a tray icon, no Python or terminal. `python tools/live_bridge.py` is the alternative for developers and advanced users. The app starts every service `tools/live_bridge.py` starts (RetroArch, Ship of Harkinian, Azahar, Project64 and Twitch chat), from the same code (`bridge/services.py`).
+The default way to run the live bridge (the `bridge/` package): a settings page and a tray icon, no Python or terminal. `python tools/live_bridge.py` is the alternative for developers and advanced users. The app starts every service `tools/live_bridge.py` starts (RetroArch, Ship of Harkinian, Azahar, Project64, Lichii and Twitch chat), from the same code (`bridge/services.py`).
 
 ## Download
 CI (`.github/workflows/bridge-app.yml`) builds `TunicBridge-windows.zip` and `TunicBridge-linux-x86_64` as workflow artifacts; `v*` tags attach them, with `SHA256SUMS.txt`, to a GitHub release.
@@ -52,7 +52,7 @@ From the repo root, Python 3.9+:
 
 Without a tray (nothing to install): `python app/bridge_app.py --no-tray`, Ctrl+C to stop.
 
-The settings page is at `http://127.0.0.1:8814/` (game target and its connection, Picker address and Open picker,  Sail port, RetroArch and Azahar addresses, live log), next to the bridge's `/status`, `/state`, `/colors`, `/restore`, `/twitch/*` and `/chat/*`. The tray menu has **Open** (this page), **Open picker** (the Picker address in your browser) and **Quit**. The app carries no picker of its own. Starting it a second time opens the running app's page and exits. Stop `tools/live_bridge.py` first: both use the same ports.
+The settings page is at `http://127.0.0.1:8814/` (game target and its connection, Picker address and Open picker,  Sail port, RetroArch and Azahar addresses, Project64 port, Remake package and Lichii address, live log), next to the bridge's `/status`, `/state`, `/colors`, `/restore`, `/twitch/*` and `/chat/*`. The tray menu has **Open** (this page), **Open picker** (the Picker address in your browser) and **Quit**. The app carries no picker of its own. Starting it a second time opens the running app's page and exits. Stop `tools/live_bridge.py` first: both use the same ports.
 
 On Linux the tray needs a desktop with a system tray (see the pystray docs for its backends).
 
@@ -61,7 +61,7 @@ Stored in `%APPDATA%\TunicBridge\settings.json` (Windows) or `$XDG_CONFIG_HOME/t
 
 | Key | Default | Meaning |
 | --- | --- | --- |
-| `game_target` | `retroarch` | `soh`, `retroarch`, `azahar` or `pj64` (OoT3D, Europe or USA Rev 1); stored for the app, the picker still chooses the target per request |
+| `game_target` | `retroarch` | `soh`, `retroarch`, `azahar` (OoT3D, Europe or USA Rev 1), `pj64` or `lichii`; stored for the app, the picker still chooses the target per request |
 | `picker_url` | the hosted picker, `https://tunic-tuner.github.io/tunic-tuner/index.html?mode=3d` | **Picker address**: what **Open picker** (settings page and tray menu) opens. `https://` or `http://` on `localhost`, `127.0.0.1`, `[::1]`; no user name or password. Its origin is accepted by the bridge at once, no restart (colors, status and state routes only; never `/twitch/*` or `/chat/*`). Use it for your own copy: `Start.bat`, Docker or your own https site. **Use the hosted picker** resets it |
 | `http_port` | `8814` | page and bridge API (change the picker's bridge address to match) |
 | `sail_port` | `43384` | Ship of Harkinian connects here; `0` = off |
@@ -69,6 +69,8 @@ Stored in `%APPDATA%\TunicBridge\settings.json` (Windows) or `$XDG_CONFIG_HOME/t
 | `azahar` | `127.0.0.1:45987` | Azahar RPC server `host:port` ([how to turn it on](../docs/Azahar.md)) |
 | `start_with_os` | `false` | start at sign-in (**Start with Windows** on the page); applies at once |
 | `pj64_port` | `8815` | the Project64 script (`mods/project64/tunic-bridge.js`) connects here; `0` = off |
+| `remake_nup` | empty | full path of your own OoT Remake package (`.nup`); empty = Lichii off ([Lichii](../docs/Lichii.md), `--remake-nup`) |
+| `lichii` | `127.0.0.1:6543` | Lichii's GDB stub `host:port`; port `0` = off (`--lichii`). **Build 457's stub has no password and listens on your whole network** |
 | `bind` | `127.0.0.1` | IPv4 address the page, the API and the game ports listen on |
 | `twitch_connect_on_start` | `false` | read Twitch chat at start, if already signed in (the CLI's `--twitch`) |
 | `twitch_channel` | empty | channel whose chat to read; empty = the signed-in account's (`--twitch-channel`) |

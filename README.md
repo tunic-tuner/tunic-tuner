@@ -1,6 +1,6 @@
 # Tunic Tuner — Ocarina of Time Tunic Colors
 
-Pick a tunic color, see its true in-game shade and try it on Young & Adult Link with N64, 3DS or Remake models. Then send it live to RetroArch, Ship of Harkinian, Azahar or Project64, or let your Twitch chat choose — donate-hex approved.
+Pick a tunic color, see its true in-game shade and try it on Young & Adult Link with N64, 3DS or Remake models. Then send it live to RetroArch, Ship of Harkinian, Azahar, Project64 or Lichii, or let your Twitch chat choose — donate-hex approved.
 
 ![Tunic Tuner with a purple tunic on Young and Adult Link next to the color wheel](docs/images/hero.png)
 
@@ -18,7 +18,7 @@ The local options need a local server: the page loads ES modules. More options: 
 ![Switching the models between N64, 3DS and Remake](docs/images/versions.gif)
 
 - Color wheel, hex input (`#` optional), canon presets and random colors
-- The real Young and Adult Link models from **Ocarina of Time (N64)**, **Ocarina of Time 3D** and the **Switch 2 remake** (preview only); only the tunic and hat are recolored
+- The real Young and Adult Link models from **Ocarina of Time (N64)**, **Ocarina of Time 3D** and the **Switch 2 remake**; only the tunic and hat are recolored
 - Shows the color the game will really display: N64 snaps colors to 16-bit, 3DS uses your hex as is
 - **Live update** in a running game through a small bridge program ([details](docs/Live-update.md)):
 
@@ -30,6 +30,7 @@ The local options need a local server: the page loads ES modules. More options: 
   | OoT PC port | Ship of Harkinian 9.x | [Ship of Harkinian](docs/Ship-of-Harkinian.md) |
   | OoT 3D (Europe, USA Rev 1) | Azahar | [Azahar](docs/Azahar.md) |
   | OoT N64 (NTSC-U 1.2) | Project64 4.x (Windows) | [Project64](docs/Project64.md) |
+  | OoT Switch 2 remake (1.1.1), on PC | Lichii build 457 | [Lichii](docs/Lichii.md) |
 
 - **Stream control:** [Twitch chat](docs/Twitch-chat.md) `!tunic` commands, [channel points and bits](docs/Channel-points-and-bits.md), a [rainbow during hype trains](docs/Hype-train.md) and [StreamElements tips](docs/StreamElements-tips.md)
 

@@ -10,6 +10,7 @@
 - [Ship of Harkinian](Ship-of-Harkinian.md)
 - [Azahar (3DS)](Azahar.md)
 - [Project64](Project64.md)
+- [Lichii (Remake)](Lichii.md)
 
 **Stream**
 - [Twitch chat](Twitch-chat.md)
@@ -21,4 +22,4 @@
 - [Local development](Local-development.md)
 - [Testing the hosted picker](Testing-hosted.md)
 - [Project layout](Project-layout.md)
-- [Lichii research](Lichii.md)
+- [Lichii research notes](Lichii.md#research-notes)

@@ -16,6 +16,7 @@ Tunic Tuner has no cloud service. Everything that listens is on your own machine
 | Project64 script connects here (the bridge only sends it colours) | `127.0.0.1:8815` TCP | `bridge/outputs.py`, `class Pj64` |
 | RetroArch network commands (the bridge is the client) | `127.0.0.1:55355` UDP | `bridge/outputs.py`, `class RetroArch` |
 | Azahar RPC server (the bridge is the client) | Azahar itself listens on **all interfaces**, UDP `45987`, no password; off by default | `bridge/outputs.py`, `class Azahar` |
+| Lichii GDB stub (the bridge is the client) | Lichii build 457 listens on **all interfaces**, TCP `6543`, no password: anyone who reaches it can read and change the game's memory; off by default ([firewall tip](docs/Lichii.md#security-read-this-first)) | `bridge/lichii.py` |
 
 Docker's `8812` only serves the static page. It holds no secret and has no write API.
 
@@ -60,7 +61,7 @@ Everything else, including lookalikes (`https://tjx62.github.io` (the old origin
 | Endpoint | What it can do |
 |---|---|
 | `GET /status`, `/state` | Whether the game is connected; last colours sent |
-| `POST /colors`, `/restore` | Write tunic colours into RetroArch, SoH, Project64 or Ocarina of Time 3D in Azahar (only `#rrggbb` values, 4 KiB; `parse_body`) |
+| `POST /colors`, `/restore` | Write tunic colours into RetroArch, SoH, Project64, Ocarina of Time 3D in Azahar or the Remake in Lichii (only `#rrggbb` values, 4 KiB; `parse_body`) |
 | `GET /twitch/status` (loopback pages only) | Signed-in name, channel, errors. **No token** (`bridge/twitch_service.py:148`) |
 | `POST /twitch/login` (loopback pages only) | Starts the Twitch device sign-in; returns a code that the *user* must approve on twitch.tv |
 | `POST /twitch/logout` (loopback pages only) | Deletes the saved Twitch token and disconnects chat, channel points, bits and tips |
