@@ -1,6 +1,6 @@
 # Lichii (OoT Remake): live tunic research
 
-Can the bridge set the Remake's tunic color while the game runs in [Lichii](https://github.com/zortos293/Lichii)? This page records the research and the two live checks of 2027-01-01. There is no Lichii output yet: the Remake is still preview only (see [Live update](Live-update.md)).
+Can the bridge set the Remake's tunic color while the game runs in [Lichii](https://github.com/zortos293/Lichii)? This page records the research and the three live checks of 2027-01-01. There is no Lichii output yet: the Remake is still preview only (see [Live update](Live-update.md)).
 
 ## Verdict: GO by writing textures (GO-B)
 
@@ -10,9 +10,10 @@ Can the bridge set the Remake's tunic color while the game runs in [Lichii](http
 | --- | --- |
 | Can a program read and write guest memory? | **Yes**, over the GDB stub, with the game running. |
 | Recolor through material values | **No.** They are read when something is loaded, and they are not what colors Link's tunic. |
-| Recolor through texture memory | **Yes** (adult Link, Kokiri tunic; part of the Goron tunic). |
+| Recolor through texture memory | **Yes** (adult Link, Kokiri and Goron tunics). |
 | Survives a tunic swap | **Yes** for textures. |
-| Still to solve before building `lichii` | [Finding the textures, and a recolor that keeps detail](#what-a-real-lichii-output-still-needs). |
+| Can the textures be found over the stub alone? | **Yes**, in a second or two for adult Link ([bridge/remake_locate.py](#finding-the-textures-bridgeremake_locatepy)). |
+| Still to solve before building `lichii` | [A recolor that keeps detail, and child Link](#what-a-real-lichii-output-still-needs). |
 
 ## Texture memory (second live check)
 
@@ -30,14 +31,19 @@ Adult Link, Lichii build 457, the GDB stub on.
 | `Angin_Tile_A_Alb` | BC3, 512² | 351,744 | 0.32 s | `0x21d96cf200` | Sleeves, skirt, hat |
 | `Mt_Angin_Acs_Player_Adult_Alb` | BC1, 768² | 396,288 | not written | `0x21d9725200` | (probably the green trim) |
 | `Mt_Inner_…_Goron_Alb`, `Mt_Leater_Upper_…_Goron_Alb`, `Mt_HoodAcs_…_Goron_Alb` | ASTC | 125,952-264,704 | 0.1-0.3 s | 2-3 copies each | Goron shirt, legs, belt and strap |
-| `Mt_Angin_Armor_Adult_Goron_Alb` | ASTC 8x6, 1024² | 486,400 | 0.4 s | `0x1333712000`, `0x21e596b800`, `0x21ed1fc600` | **Nothing visible** |
-| `Mt_Vest_Armor_Adult_Goron_Alb` | ASTC 8x6, 1536² | 1,051,136 | 0.9 s | `0x1333a92000`, `0x21ece26600` | **Nothing visible** |
+| `Mt_Angin_Armor_Adult_Goron_Alb` | ASTC 8x6, 1024² | 486,400 | 0.4 s | `0x1333712000`, `0x21e596b800`, `0x21ed1fc600` | Nothing visible here; [turned in the third check](#the-goron-vest-and-over-tunic) |
+| `Mt_Vest_Armor_Adult_Goron_Alb` | ASTC 8x6, 1536² | 1,051,136 | 0.9 s | `0x1333a92000`, `0x21ece26600` | Nothing visible here; [turned in the third check](#the-goron-vest-and-over-tunic) |
 
 - The heap started at `0x2106400000` in this run. Addresses are from one launch; do not hard-code them.
 - Child Link's textures and the Zora tunic's were not in memory (neither was being worn), so their addresses are unknown. Goron textures appeared when the tunic was equipped.
-- Why the Goron vest and over-tunic did not change is not known; the copy being drawn may be one the search did not match.
 
 Lichii's source agrees with the result: the stub's `M` packet calls `Memory::WriteBlock`, which reports the write to the GPU (`HandleRasterizerWrite` → `OnCPUWrite`), so the texture cache uploads the texture again ([memory.cpp](https://github.com/zortos293/Lichii/blob/build-457/src/core/memory.cpp), [gdbstub.cpp](https://github.com/zortos293/Lichii/blob/build-457/src/core/debugger/gdbstub.cpp)).
+
+### The Goron vest and over-tunic
+
+**They can be recolored.** In the third check, solid red written into both copies of `Mt_Angin_Armor_Adult_Goron_Alb` and `Mt_Vest_Armor_Adult_Goron_Alb` showed on the next screenshot of the Equipment screen: the vest, over-tunic, skirt and hood all turned red. It held through a Goron → Kokiri → Goron swap, and writing the package's bytes back restored the tunic. The two textures are the red ones (decoded from the package).
+
+Why the second check saw nothing is **not known**. That run had three copies of the over-tunic texture, not two, and also some buffers holding only a texture's first 64 bytes, so the game may then have been drawing from something that was still being loaded. It did not happen again.
 
 ## Material values (rebuild test)
 
@@ -55,14 +61,14 @@ Writing during the load itself was tried, but one search of memory takes too lon
 
 ## What a real `lichii` output still needs
 
-1. **Finding the textures without the debug server.** The searches here used Lichii's debug server, which needs an environment variable at launch. The GDB stub has no search command, so the bridge would have to scan the heap with `m` reads (speed not measured) or find a pointer chain (none known). Each launch moves things.
+1. **Child Link.** His tunic textures have not been seen in memory: no child save was available (see [the measurements](#measured-live)).
 2. **A recolor that keeps detail.** A solid block loses the painted stitching and shading. Keeping it needs the tunic's original textures from the player's own game package (the bridge cannot ship them; [`bridge/remake_pkg.py`](#reading-the-textures-bridgeremake_pkgpy) reads them), a recolor of the green like the picker's `TINT_REMAKE`, and re-encoding to ASTC and BC3/BC1. An encoder is not in the repo. Untested idea: rewriting only each block's two endpoint colors, which is easy for BC1/BC3 and harder for ASTC.
 3. **Size and time.** The Kokiri set (vest, cloth tile, trim) is about 1.5 MB; writes ran at about 1.1 MB/s, so about 1.4 s per color change.
-4. **Also open:** child Link, Zora, the rest of Goron, whether a save load or a restart keeps written textures (expect to write again after either).
+4. **Also open:** Zora, whether a save load or a restart keeps written textures (expect to write again after either).
 
 ## Reading the textures: `bridge/remake_pkg.py`
 
-Reads Link's tunic albedo textures from the player's own game package (`.nup`), as the bytes the game keeps in memory: block-linear, all mip levels. Those bytes are both what to search memory for and the source of a recolor. Nothing in the bridge uses it yet.
+Reads Link's tunic albedo textures from the player's own game package (`.nup`), as the bytes the game keeps in memory: block-linear, all mip levels. Those bytes are both what to search memory for and the source of a recolor. Only [the locator](#finding-the-textures-bridgeremake_locatepy) uses it; no output does yet.
 
 ```python
 from bridge import remake_pkg
@@ -107,7 +113,57 @@ vest.mips                                      # per level: offset, size, width,
 
 - `Angin_Tile_A_Alb` is the cloth weave of both child and adult Link, so recoloring it changes both.
 - Goron and Zora are adult armor models. Their other textures are leather, linen and ornaments in other colors; whether to recolor them is the recolor's choice.
-- Only the textures in [the live check](#texture-memory-second-live-check) have been seen in memory. Child Link's and Zora's have not.
+- Only adult Link's Kokiri and Goron textures have been seen in memory ([live check](#texture-memory-second-live-check), [locator](#measured-live)). Child Link's and Zora's have not.
+
+## Finding the textures: `bridge/remake_locate.py`
+
+Finds every in-memory copy of the tunic textures using only the GDB stub. It writes nothing. Nothing in the bridge uses it yet.
+
+```python
+from bridge import gdb_remote, remake_locate, remake_pkg
+textures = remake_pkg.read_tunic_textures(path_to_nup, 'kokiri', 'adult')
+with gdb_remote.GdbRemote(timeout=30) as gdb:
+    found = remake_locate.locate(gdb, textures)
+    found.copies                      # {'Mt_Vest_Player_Adult_Alb': [0x12108b2000, 0x21d0c72200], …}
+    remake_locate.is_current(gdb, found.copies['Angin_Tile_A_Alb'][0], textures['Angin_Tile_A_Alb'])
+```
+
+From a command line: `python -m bridge.remake_locate <game.nup> kokiri adult`.
+
+### Why it samples instead of reading everything
+
+The game had **9.2 GB** of writable memory mapped (7.2 GB heap, 2.0 GB alias), and the stub sends about 35 MB/s at best, so reading it all takes about five minutes. The limit is the stub, not the client. A single small read costs about 0.04 ms, so the locator:
+
+1. Takes the `rw-` data mappings inside the heap and alias regions from `get mappings`, merging neighbours. Textures were in both regions.
+2. Reads 64 bytes every `stride` bytes, many requests in flight at once (`GdbRemote.read_many`).
+3. Looks each sample up among every 64-byte piece of the textures at a 0x200 offset (the `.bntx` data alignment, and the alignment of every copy seen). Flat pieces are left out.
+4. Confirms a hit by reading and comparing the whole texture. A hit whose whole texture differs is reported in `partials`.
+
+`stride_for` picks the widest step at which a copy starting anywhere still has a usable piece sampled, so an exact copy is not missed. A texture that is mostly flat forces a narrow step.
+
+| Set | Stride | Samples | Time, measured |
+| --- | --- | --- | --- |
+| Kokiri, adult (3 textures) | 271 KB | about 35,000 | 0.4-1.4 s |
+| Goron, adult (5) | 80 KB | about 120,000 | 1.2-2.5 s (4.1 s once) |
+| Kokiri, child (5) | 14 KB, because of `Mt_PantsParts_Player_Child_Alb` | about 660,000 | 6.4-17.9 s |
+
+Client on Windows (Python 3.14), Lichii build 457, the game running.
+
+### When to scan again
+
+`is_current(gdb, address, expected)` re-reads 64 bytes (0.1-0.5 ms). Pass what the memory should hold now: the original texture, or what was last written over it. A scan for the originals does not find a copy that has been recolored. A solid-color block repeats, so after a solid write this check cannot tell one texture from another.
+
+- **Rescan when a check fails**, and when a tunic not yet found is equipped.
+- **After a load**, copies in the alias region read as stale and were gone from the next scan; the heap copies stayed at the same addresses. Each texture had two copies before (one alias, one heap) and one after.
+- Textures stayed in memory after their tunic was taken off, and after loading another save.
+
+### Measured live
+
+- Adult Link: every Kokiri texture found, then, after equipping the Goron tunic, every Goron texture.
+- **Child Link: untested.** A save that looked like child Link (Hall of Fallen Foes) turned out to be adult Link: its Equipment screen shows the adult model. No child textures of any kind were in memory, including his skin and face, which fits. The only ways to get a child would have written to the player's saves.
+- `Angin_Tile_A_Alb` is shared, so it is found for the child set too.
+
+Tests: [tools/test_remake_locate.py](../tools/test_remake_locate.py), against a fake stub with a made-up memory map.
 
 ## First live check: material values
 
@@ -196,10 +252,10 @@ Two candidates for a live write:
 
 ## The client: `bridge/gdb_remote.py`
 
-A small GDB remote-protocol client for the stub above. Nothing in the bridge, the CLI or the picker uses it; it was written as groundwork for a `lichii` output. It has no dependencies (standard library only).
+A small GDB remote-protocol client for the stub above. Only the locator uses it; nothing in the running bridge, the CLI or the picker does. It was written as groundwork for a `lichii` output. It has no dependencies (standard library only).
 
 - **Connect and resume:** `GdbRemote(host, port, timeout).connect()` asks `qSupported`, switches to no-ack mode when the stub offers `QStartNoAckMode` (build 457 does), then sends `c` at once, because connecting pauses the game. `resume=False` leaves it paused.
-- **Memory:** `read_memory(addr, n)` and `write_memory(addr, data)` split into `m` / `M` packets (up to 2048 bytes each, within the stub's `PacketSize`; `chunk=` overrides). They do not stop the game. `stop_for_write=True` sends an interrupt (0x03) before a write and `c` after it, for a stub that needs the game stopped.
+- **Memory:** `read_memory(addr, n)` and `write_memory(addr, data)` split into `m` / `M` packets (up to 2048 bytes each, within the stub's `PacketSize`; `chunk=` overrides). They do not stop the game. Lichii does not limit the size of a read reply; 64 KB per `m` was the fastest measured (29 MB/s, against 16 MB/s at 2 KB). `read_many(addresses, size)` pipelines many small reads and gives `None` for an unmapped one. `stop_for_write=True` sends an interrupt (0x03) before a write and `c` after it, for a stub that needs the game stopped.
 - **Monitor:** `monitor("get info")` sends `qRcmd` (hex on the wire) and returns the text. Lichii answers with one hex packet; streamed `O` packets ended by `OK` also work. `main_base()` returns the load address of the game's main module (`Owl.nss`; pass another name for a different build) from it, and `info()` returns all modules and the heap, Alias, Aslr and Stack ranges. Read the base again after every launch.
 - **Framing:** checksums over the escaped bytes, `}` escapes for `}` `#` `$` `*`, `+` / `-` acks with a resend on `-`, and stop replies (`T05…`) that arrive while waiting for an answer are set aside in `stops`. Lichii's stub does not unescape what it receives, which is harmless because the client only sends hex.
 - **Errors:** `GdbTimeout`, `GdbProtocolError` (garbage or a closed connection), `GdbRemoteError` (an `Exx` reply, such as an unmapped address); all are a `GdbError`. `close()` is safe to repeat.
@@ -218,4 +274,5 @@ A connection is not the missing piece: the stub already provides one, so no mod 
 - **Lichii was updated by accident** (build 457 to 2026.12.6): an automated Enter keypress most likely accepted an update prompt the screenshot did not show. It was **rolled back** from the updater's `.update-backup`, and the restored files match that backup byte for byte. The backup folder is still in the Lichii folder, and a copy of the updated build is in `%TEMP%\tp138\updated-2026.12.6`.
 - The launch attempts also wrote Lichii's usual files (logs, caches, window state, the game's custom settings file, `sdl2-config.ini` for `eden-cli`). Saves, keys, NAND contents and the game package were not changed.
 - Live check, 2027-01-01: `qt-config.ini` had `use_gdbstub` turned on and `check_for_updates` turned off, then was **restored** from `qt-config.ini.bak-2027-01-01-tp142` (left next to it). Lichii was closed afterwards. Nothing was saved by hand, and all memory writes were undone before it closed.
+- Third live check, 2027-01-01 (the locator): `qt-config.ini` was changed the same way and **restored** from `qt-config.ini.bak-2027-01-01-tp147` (left next to it). Controller input was sent through the debug server to load saves and equip tunics; nothing was saved. The one texture write was restored byte for byte, and Lichii was closed afterwards.
 - Second live check, 2027-01-01: `qt-config.ini` was changed the same way and **restored** from `qt-config.ini.bak-2027-01-01-tp144` (left next to it). Lichii was closed afterwards and all memory writes still in the game's buffers were undone. Nothing was saved by hand, but **the game autosaved** when Link walked into Hyrule Castle Town for the loading-zone test, adding an autosave newer than the one the session started from.
