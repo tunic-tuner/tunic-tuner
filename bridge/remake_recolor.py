@@ -18,7 +18,7 @@ Endpoints that fail the test (skin, leather, metal, trim, the reserved zero padd
 Textures that paint several parts of the outfit can be colored part by part (blocks from remake_parts):
 
     plan = prepare(data, 'astc', parts=remake_parts.part_offsets(name, texture), colored=True)
-    new = plan.recolor({'vest': 'c81e1e', 'cap band': 'ffd700'})
+    new = plan.recolor({'vest': 'c81e1e', 'cap band': 'ffd700'}, onto=plan.recolor('1e691b'))
 
 Only the blocks of a named part change; every other byte keeps its original value. On a texture painted in the
 tunic's color (`colored`) a part's tunic colored pixels are recolored, as above; on the others (leather, linen,
@@ -744,13 +744,14 @@ class Plan:
                 worst = found[1]
         return numbers, worst
 
-    def recolor(self, color):
-        """The new bytes, in 'rrggbb' for the whole texture, or {part: 'rrggbb'} part by part."""
+    def recolor(self, color, onto=None):
+        """The new bytes, in 'rrggbb' for the whole texture, or {part: 'rrggbb'} part by part. Parts are
+        painted over `onto` (default: the original), always colored from the original's pixels."""
         if isinstance(color, dict):
-            return self._recolor_parts(color)
+            return self._recolor_parts(color, onto)
         return self._recolor_astc(color) if self.format == ASTC else self._recolor_bc(color)
 
-    def _recolor_parts(self, colors):
+    def _recolor_parts(self, colors, onto=None):
         unknown = sorted(set(colors) - PART_NAMES)
         if unknown:
             raise ValueError('unknown part: %s' % ', '.join(unknown))
@@ -759,7 +760,7 @@ class Plan:
             if group in colors:
                 wanted.update({name: colors[group] for name in names})
         wanted.update({k: v for k, v in colors.items() if k not in GROUPS})  # a part's own name wins over its group
-        out = bytearray(self.data)
+        out = bytearray(self.data if onto is None else onto)
         size = 8 if self.format == BC1 else 16
         for part, offsets in self.parts.items():
             if part not in wanted or not offsets:

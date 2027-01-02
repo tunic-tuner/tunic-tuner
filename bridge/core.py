@@ -15,14 +15,17 @@ class Core:
                 or (target == 'azahar' and bool(self.azahar)) or (target == 'pj64' and bool(self.pj64))
                 or (target == 'lichii' and bool(self.lichii)))
 
-    def apply(self, colors, target='retroarch'):
+    def apply(self, colors, target='retroarch', parts=None):
         """colors: {tunic: 'rrggbb'} from bridge.colors; target: 'retroarch', 'soh' (needs Sail), 'azahar', 'pj64' or 'lichii'.
+        parts: {tunic: {part: 'rrggbb'}} from bridge.colors.parse_parts, for 'lichii' only.
 
         Raises oot3d.NotSupported (nothing recorded) when Azahar, RetroArch or Lichii runs a game that cannot take
         colors, or RetroArch cannot be asked which game it runs."""
         if not self.has_target(target):
             raise ValueError('unknown target: %r' % target)
-        if not colors:
+        if parts and target != 'lichii':
+            raise ValueError('parts are for target=lichii only')
+        if not colors and not parts:
             return
         with self.lock:
             if target == 'soh':
@@ -32,10 +35,10 @@ class Core:
             elif target == 'azahar':
                 self.azahar.write_colors(colors)
             elif target == 'lichii':
-                colors = self.lichii.apply(colors)
+                colors = self.lichii.apply(colors, parts)
             else:
                 self.ra.write_colors(colors)
-            self.state.update(colors, target)
+            self.state.update(colors, target, parts)
 
     def restore(self, target='soh'):
         """The game's own colors again: 'soh', 'azahar', 'pj64' or 'lichii' (RetroArch has no way to ask for that)."""

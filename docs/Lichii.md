@@ -228,7 +228,7 @@ Writing during the load itself was tried, but one search of memory takes too lon
 
 - **The Lichii stub has no password and listens on your whole network** (build 457): only use it on a network you trust. With the stub on, the game waits at boot until the bridge connects.
 - **Only the supported game and build are written** (title `0400486024DEC000`, build id `E0F3CCFA…`, read from the module's note in memory). Anything else is refused, with the reason in `/status` (`lichii_game`).
-- **All three tunics,** each with its own color: Kokiri (child and adult), Goron and Zora (adult; the game has no child version). Only the [`colored` textures](#which-textures-are-the-tunic) are written. A color for one tunic leaves the others as they are.
+- **All three tunics,** each with its own color: Kokiri (child and adult), Goron and Zora (adult; the game has no child version). A tunic color writes only the [`colored` textures](#which-textures-are-the-tunic); a [part color](#per-part-colors) can also write the others. A color for one tunic leaves the others as they are.
 - **Latest color wins.** One thread does the writing; colors that arrive during a write are merged, never queued.
 - **A tunic not worn yet** has no copies in memory. `/status` says so ("Not in memory yet, colored once worn: Goron tunic"), and the color is written when a later search finds it.
 - **Restore** writes the package's bytes back, also when the bridge is stopped, searching first for copies the game has moved. A bridge that is killed cannot; restarting the game does. A copy the search cannot find keeps its color until the game loads it again.
@@ -260,6 +260,37 @@ Of the first version (Kokiri only; the rule above is newer).
 - The first color took 5.4 s (reading the package, searching memory, writing); later changes about **3 s**, because each of the three textures had two copies (about 3 MB at 1 MB/s).
 - The frame rate dipped while a color was being written (a frame of 48 ms was seen; about 50 FPS otherwise). A hype train rainbow writes all the time, so expect the dip to last as long as the train.
 - Checked later (fourth check): **child Link** (2860c8, c81e1e, 8020c0 showed on him with the weave kept, restore brought the green back; first color 8.7 s, later changes 2.6-2.9 s, one copy of each of his five textures).
+
+#### Per-part colors
+
+Parts of a tunic can have their own colors. This is an HTTP API only: the picker has no controls for it yet, and chat, channel points, tips and the hype train send whole tunic colors. Add `parts` to the body of `/colors?target=lichii`, next to the tunic colors or instead of them:
+
+```bash
+curl -X POST "http://127.0.0.1:8814/colors?target=lichii" \
+  -d '{"kokiri":"#2860c8","parts":{"kokiri":{"vest":"#c81e1e","trim":"#ffd700"}}}'
+```
+
+| Tunic | Parts |
+| --- | --- |
+| `kokiri` (child and adult) | `vest`, `cap band`, `sleeve trim`, `collar`, `cap trim`, `hem fringe`, `trim` (the last four together) |
+| `goron` | `sleeves`, `skirt`, `cap`, `vest`, `cap band`, `undershirt`, `leggings`, `belt`, `strap`, `pouch`, `headband`, `earring`, `buckle` |
+| `zora` | `sleeves`, `skirt`, `cap`, `vest`, `cap band`, `collar`, `cap trim`, `trim` (the last two together), `undershirt`, `leggings`, `belt`, `strap`, `pouch`, `headband`, `hem ornaments` |
+
+- **The Kokiri sleeves, skirt and cap are one color.** They [share one tiling weave](#coloring-parts-separately-bridgeremake_partspy), so asking for one of them is refused: use the `kokiri` color. The Kokiri undershirt and belt cannot be colored either (no part table for them).
+- **A tunic color covers everything it always did.** Sending `"kokiri"` again, from anywhere, drops that tunic's parts unless the same request names them.
+- **`parts` alone keeps the tunic color** and replaces that tunic's parts: send all the parts you want each time. `{"parts":{"kokiri":{}}}` clears them. Without a tunic color, everything not named keeps the game's own colors.
+- **On the cloth textures the [tunic's color test](#the-color-tests) still applies inside a part:** leather, stone plates and tan flame trim stay. The Goron vest is mostly stone plates where it shows, so a color on it is hard or impossible to see.
+- Colors are `#rrggbb`. An unknown part, a bad color or `parts` with another `target` is a 400 whose `error` says why (for an unknown part, it lists the tunic's parts); nothing is written then. The reply repeats the accepted `parts`. `/state` lists tunic colors only.
+- `/restore` puts everything back, parts included. The hype train puts the parts from before it back.
+
+The output writes a copy as above, and only the named parts' blocks differ from what the tunic color (or the game) put there. The undershirt, belt and other uncolored textures are searched for only while a part of theirs is wanted. A small part can sit between the pieces compared before a write, so pieces of the changed blocks are compared too.
+
+Checked live, 2027-01-01, Lichii build 457, Equipment screen:
+
+- **Child:** `vest` and `trim` in red and yellow over the game's green, then `vest`, `trim` and `cap band` over a blue tunic color.
+- **Adult**, after loading that save with the colors on: the same colors showed; after a restore, `vest` and `trim` in purple and white over green.
+- **Goron:** `undershirt` blue and `belt` yellow; `vest` white showed no visible change. Restore brought each back.
+- **Not checked:** Zora parts, and the other part names.
 
 ### Still open
 
@@ -453,7 +484,7 @@ plan = rr.prepare(texture.data, texture.format, 'kokiri', parts=parts, colored=T
 new = plan.recolor({'vest': 'c81e1e', 'trim': 'ffd700'})
 ```
 
-Blocks of the parts you do not name keep their original bytes. A name a texture does not have is ignored (pass the same dictionary to every texture); a name no texture has is an error. `trim` stands for `sleeve trim`, `collar`, `cap trim` and `hem fringe`, and a part's own name wins over it. The Lichii output does not use this yet.
+Blocks of the parts you do not name keep their original bytes. A name a texture does not have is ignored (pass the same dictionary to every texture); a name no texture has is an error. `trim` stands for `sleeve trim`, `collar`, `cap trim` and `hem fringe`, and a part's own name wins over it. [The output](#per-part-colors) uses this for `parts` requests.
 
 | Texture | Parts |
 | --- | --- |
@@ -472,7 +503,7 @@ Blocks of the parts you do not name keep their original bytes. A name a texture 
 - **Why a shipped table.** Working it out at run time would need the model files inside the bridge app (about 15 MB) or a mesh reader for the game's own model format.
 - **Smaller mips** take the part that covers most of each block. At level 0 almost every block belongs to one part: at most 49 blocks of a texture (the adult's trim, of about 27,600) hold texels of two, and such a block takes the color of the part with the most in it. Only the Goron vest and hood textures have parts that overlap at all (19 texels each).
 - **Tests:** [tools/test_remake_parts.py](../tools/test_remake_parts.py), on a made-up mesh and texture. With the package on the PC it also checks the shipped table against the generator and each texture's recolor, and `REMAKE_PARTS_OUT=<folder>` saves a picture of each mask (game data: keep it out of the repo).
-- **Not checked in the running game.** Which block paints which part was checked offline, by drawing the recolored textures on the models.
+- **Checked in the running game** only for the [parts listed there](#per-part-colors); the rest was checked offline, by drawing the recolored textures on the models.
 
 ### First live check: material values
 
@@ -580,6 +611,7 @@ A connection is not the missing piece: the stub already provides one, so no mod 
 ### What the research changed on the test PC
 
 - Fifth live check, 2027-01-01 (the rest of the outfit): `qt-config.ini` had `use_gdbstub` turned on and `check_for_updates` turned off, then was **restored** from `qt-config.ini.bak-2027-01-01-tp154` (left next to it). The child and adult saves were loaded and boots and tunics equipped with controller input; **nothing was saved, and no autosave happened** (every file in the save folder matches the copy made first, `Backups/tp154-lichii-saves-2027-01-01`). Texture writes were undone where the copies were still there; Lichii was then closed by stopping its process, which discards the rest.
+- Sixth live check, 2027-01-01 (per-part colors): `qt-config.ini` had `use_gdbstub` turned on and `check_for_updates` turned off, then was **restored** from `qt-config.ini.bak-2027-01-01-tp156` (left next to it). The child and adult saves were loaded and the Goron tunic equipped with controller input; **nothing was saved**, and every file in the save folder matched the copy made first, `Backups/tp156-lichii-saves-2027-01-01`. Colors were restored, then the bridge and Lichii were closed.
 - Fourth live check, 2027-01-01 (outfit parts): `qt-config.ini` had `use_gdbstub` turned on and `check_for_updates` turned off, then was **restored** from `qt-config.ini.bak-2027-01-01-tp151` (left next to it). Saves were loaded with controller input and tunics equipped; nothing was saved by hand. Walking into the Temple of Time made **the game autosave over the oldest autosave** (slot 2, from 8 November 2026) and rewrite `option.sav`; both were put back from a copy made first, and every file in the save folder matched it afterwards. The copy is `Backups/tp151-lichii-saves-2027-01-01`, with the session's own autosave beside it in `…-session-autosave`. Lichii was restarted once for the restart test and closed at the end; texture writes were undone where the copies were still there.
 - Seen once and not explained: after texture writes, a reload to the title screen drew the Continue button's highlight as stripes. It was normal after the restart.
 - The output's live check, 2027-01-01: `qt-config.ini` had `use_gdbstub` turned on and `check_for_updates` turned off, then was **restored** from `qt-config.ini.bak-2027-01-01-tp148` (left next to it). Nothing was saved by hand; Lichii was closed afterwards and all memory writes had been undone. The game's `account.sav` was rewritten while it ran.

@@ -23,7 +23,7 @@ writes the colors into Ocarina of Time NTSC-U 1.2. Lines like `set kokiri d01818
 
 Lichii (OoT Remake, Switch 2 emulator): with --remake-nup (your own game package) the bridge connects to
 Lichii's GDB stub (--lichii, default 127.0.0.1:6543; in Lichii: Emulation > Configure > Debugging) and
-recolors Link's Kokiri, Goron and Zora tunics. With the stub on, the game waits at boot until the bridge connects. Lichii's
+recolors Link's Kokiri, Goron and Zora tunics (parts of them too: "parts" in the /colors body, docs/Lichii.md). With the stub on, the game waits at boot until the bridge connects. Lichii's
 stub listens on your whole network with no password: only use it on a network you trust.
 
 HTTP API (CORS only for pages served from localhost / 127.0.0.1):

@@ -12,16 +12,31 @@ cannot be told apart by blocks. See docs/Lichii.md.
 """
 from collections import Counter
 
-from .remake_pkg import RemakePackageError
+from .remake_pkg import TUNIC_TEXTURES, RemakePackageError
 from .remake_regions import REGIONS
 
-__all__ = ['GROUPS', 'PART_NAMES', 'SINGLE', 'block_offset', 'block_owners', 'part_offsets']
+__all__ = ['GROUPS', 'PART_NAMES', 'SINGLE', 'block_offset', 'block_owners', 'part_offsets', 'texture_parts',
+           'tunic_parts']
 
 # textures that paint one part: the whole texture is that part
 SINGLE = {'Mt_Parts_Armor_Adult_Zora_Alb': 'hem ornaments'}
 # a name that stands for several parts
 GROUPS = {'trim': ('sleeve trim', 'collar', 'cap trim', 'hem fringe')}
 PART_NAMES = frozenset({p for entry in REGIONS.values() for p in entry[4]} | set(SINGLE.values()) | set(GROUPS))
+
+
+def texture_parts(name):
+    """The part and group names that color something on this texture."""
+    parts = set(REGIONS[name][4]) if name in REGIONS else set()
+    if name in SINGLE:
+        parts.add(SINGLE[name])
+    return parts | {group for group, members in GROUPS.items() if parts & set(members)}
+
+
+def tunic_parts(tunic):
+    """The names that color something on 'kokiri', 'goron' or 'zora' (either age)."""
+    return {part for (owner, _), textures in TUNIC_TEXTURES.items() if owner == tunic
+            for t in textures for part in texture_parts(t.name)}
 
 
 def block_offset(texture, mip, bx, by):
