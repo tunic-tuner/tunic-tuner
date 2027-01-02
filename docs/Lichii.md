@@ -270,11 +270,20 @@ curl -X POST "http://127.0.0.1:8814/colors?target=lichii" \
   -d '{"kokiri":"#2860c8","parts":{"kokiri":{"vest":"#c81e1e","trim":"#ffd700"}}}'
 ```
 
-| Tunic | Parts |
-| --- | --- |
-| `kokiri` (child and adult) | `vest`, `cap band`, `sleeve trim`, `collar`, `cap trim`, `hem fringe`, `trim` (the last four together) |
-| `goron` | `sleeves`, `skirt`, `cap`, `vest`, `cap band`, `undershirt`, `leggings`, `belt`, `strap`, `pouch`, `headband`, `earring`, `buckle` |
-| `zora` | `sleeves`, `skirt`, `cap`, `vest`, `cap band`, `collar`, `cap trim`, `trim` (the last two together), `undershirt`, `leggings`, `belt`, `strap`, `pouch`, `headband`, `hem ornaments` |
+Every part of all three tunics that has a [region table](#coloring-parts-separately-bridgeremake_partspy) can be colored. Adult Link only for Goron and Zora (the game has no child version of them):
+
+| Part | Kokiri, child | Kokiri, adult | Goron, adult | Zora, adult |
+| --- | --- | --- | --- | --- |
+| `vest` (over-tunic) | yes | yes | yes | yes |
+| `cap band` | yes | yes | yes | yes |
+| `sleeve trim`, `collar`, `cap trim`, `hem fringe` (`trim`: all four) | yes | yes | no | `collar`, `cap trim` (`trim`: both) |
+| `sleeves`, `skirt`, `cap` | no: [one weave](#coloring-parts-separately-bridgeremake_partspy), use the tunic color | no: same | yes | yes |
+| `undershirt`, `leggings` | no: no part table | no: no part table | yes | yes |
+| `belt`, `strap`, `pouch`, `headband` | no: no part table | no: no part table | yes | yes |
+| `earring`, `buckle` | no | no | yes | no |
+| `hem ornaments` | no | no | no | yes: the whole of `Mt_Parts_Armor_Adult_Zora_Alb` |
+
+"No part table" means the Kokiri undershirt, leggings and belt textures have no part names yet; the part names come from `remake_parts.tunic_parts`. The Zora parts take their color the same way as the Goron's: the blue cloth textures (`sleeves`, `skirt`, `cap`, `vest`, `cap band`, `collar`, `cap trim`) keep the [tunic's color test](#the-color-tests) inside the part, the rest (undershirt, leggings, belt, strap, pouch, headband, hem ornaments) are leather, linen and ornaments of other colors and turn entirely, as bright as the part's middle pixel. Every Zora part is accepted; `earring`, `buckle` and the Kokiri trim names are refused for Zora like any unknown part.
 
 - **The Kokiri sleeves, skirt and cap are one color.** They [share one tiling weave](#coloring-parts-separately-bridgeremake_partspy), so asking for one of them is refused: use the `kokiri` color. The Kokiri undershirt and belt cannot be colored either (no part table for them).
 - **A tunic color covers everything it always did.** Sending `"kokiri"` again, from anywhere, drops that tunic's parts unless the same request names them.
@@ -290,7 +299,8 @@ Checked live, 2027-01-01, Lichii build 457, Equipment screen:
 - **Child:** `vest` and `trim` in red and yellow over the game's green, then `vest`, `trim` and `cap band` over a blue tunic color.
 - **Adult**, after loading that save with the colors on: the same colors showed; after a restore, `vest` and `trim` in purple and white over green.
 - **Goron:** `undershirt` blue and `belt` yellow; `vest` white showed no visible change. Restore brought each back.
-- **Not checked:** Zora parts, and the other part names.
+- **Zora** (TP-157, adult save in Hyrule Castle Town, Zora tunic equipped, all 14 parts at once, each a different color): the over-tunic turned purple, the sleeves red, the skirt yellow, the undershirt sleeves orange, the leggings black, the belt green, the shoulder strap pink, the pouch white and the hem ornaments red on the Equipment screen (turned too); in the world the hood turned green and the leggings black. The `cap band`, `collar`, `cap trim` and `headband` were hidden under the bunny hood or too small to pick out, so they were not seen on screen. The Kokiri `vest` and `trim` and the Goron `undershirt` and `belt` were checked again in the same session and worked, and neither tunic's colors touched the other. A restore brought every texture back.
+- **Not checked live:** `cap band`, `collar`, `cap trim`, `headband`, the Goron `vest`, `earring` and `buckle`; the offline check of every Zora part is [below](#coloring-parts-separately-bridgeremake_partspy).
 
 ### Still open
 
@@ -502,7 +512,7 @@ Blocks of the parts you do not name keep their original bytes. A name a texture 
 - **Where the tables come from.** [tools/make_remake_regions.py](../tools/make_remake_regions.py) groups the triangles of the picker's Remake models (`object_link_*_remake*.glb`, which keep the game's material names) into connected pieces, names each by material and place on the body, and rasterizes its UVs onto the texture. [bridge/remake_regions.py](../bridge/remake_regions.py) keeps only which level-0 block belongs to which part, as run lengths (about 60 KB, no pixel data). The package is read just for each texture's size and format: `python3 tools/make_remake_regions.py <game.nup>` (about 4 s).
 - **Why a shipped table.** Working it out at run time would need the model files inside the bridge app (about 15 MB) or a mesh reader for the game's own model format.
 - **Smaller mips** take the part that covers most of each block. At level 0 almost every block belongs to one part: at most 49 blocks of a texture (the adult's trim, of about 27,600) hold texels of two, and such a block takes the color of the part with the most in it. Only the Goron vest and hood textures have parts that overlap at all (19 texels each).
-- **Tests:** [tools/test_remake_parts.py](../tools/test_remake_parts.py), on a made-up mesh and texture. With the package on the PC it also checks the shipped table against the generator and each texture's recolor, and `REMAKE_PARTS_OUT=<folder>` saves a picture of each mask (game data: keep it out of the repo).
+- **Tests:** [tools/test_remake_parts.py](../tools/test_remake_parts.py), on a made-up mesh and texture. With the package on the PC it also checks the shipped table against the generator and each texture's recolor, and `REMAKE_PARTS_OUT=<folder>` saves a picture of each mask (game data: keep it out of the repo). `RealZoraPartsTests` in [tools/test_remake_recolor.py](../tools/test_remake_recolor.py) (local only, skipped without the package, about 10 s) recolors every Zora part at once in a different color, decodes level 0 before and after, and counts the pixels that moved: none outside the parts, and every part moved.
 - **Checked in the running game** only for the [parts listed there](#per-part-colors); the rest was checked offline, by drawing the recolored textures on the models.
 
 ### First live check: material values
@@ -611,6 +621,7 @@ A connection is not the missing piece: the stub already provides one, so no mod 
 ### What the research changed on the test PC
 
 - Fifth live check, 2027-01-01 (the rest of the outfit): `qt-config.ini` had `use_gdbstub` turned on and `check_for_updates` turned off, then was **restored** from `qt-config.ini.bak-2027-01-01-tp154` (left next to it). The child and adult saves were loaded and boots and tunics equipped with controller input; **nothing was saved, and no autosave happened** (every file in the save folder matches the copy made first, `Backups/tp154-lichii-saves-2027-01-01`). Texture writes were undone where the copies were still there; Lichii was then closed by stopping its process, which discards the rest.
+- Seventh live check, 2027-01-01 (Zora parts): `qt-config.ini` had `use_gdbstub` turned on and `check_for_updates` turned off, then was **restored** from `qt-config.ini.bak-2027-01-01-tp157` (left next to it). The adult autosave was loaded and the Kokiri, Zora and Goron tunics equipped on the Equipment screen with controller input; **nothing was saved**, and every file in the save folder matched the copy made first, `Backups/tp157-lichii-saves-2027-01-01`. Colors were restored, then the bridge and Lichii were closed. Lichii was restarted once, because the first save loaded was a child's.
 - Sixth live check, 2027-01-01 (per-part colors): `qt-config.ini` had `use_gdbstub` turned on and `check_for_updates` turned off, then was **restored** from `qt-config.ini.bak-2027-01-01-tp156` (left next to it). The child and adult saves were loaded and the Goron tunic equipped with controller input; **nothing was saved**, and every file in the save folder matched the copy made first, `Backups/tp156-lichii-saves-2027-01-01`. Colors were restored, then the bridge and Lichii were closed.
 - Fourth live check, 2027-01-01 (outfit parts): `qt-config.ini` had `use_gdbstub` turned on and `check_for_updates` turned off, then was **restored** from `qt-config.ini.bak-2027-01-01-tp151` (left next to it). Saves were loaded with controller input and tunics equipped; nothing was saved by hand. Walking into the Temple of Time made **the game autosave over the oldest autosave** (slot 2, from 8 November 2026) and rewrite `option.sav`; both were put back from a copy made first, and every file in the save folder matched it afterwards. The copy is `Backups/tp151-lichii-saves-2027-01-01`, with the session's own autosave beside it in `…-session-autosave`. Lichii was restarted once for the restart test and closed at the end; texture writes were undone where the copies were still there.
 - Seen once and not explained: after texture writes, a reload to the title screen drew the Continue button's highlight as stripes. It was normal after the restart.

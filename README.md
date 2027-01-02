@@ -30,7 +30,7 @@ The local options need a local server: the page loads ES modules. More options: 
   | OoT PC port | Ship of Harkinian 9.x | [Ship of Harkinian](docs/Ship-of-Harkinian.md) |
   | OoT 3D (Europe, USA Rev 1) | Azahar | [Azahar](docs/Azahar.md) |
   | OoT N64 (NTSC-U 1.2) | Project64 4.x (Windows) | [Project64](docs/Project64.md) |
-  | OoT Switch 2 remake (1.1.1), on PC | Lichii build 457 | [Lichii](docs/Lichii.md), with [per-part colors](docs/Lichii.md#per-part-colors) (API) |
+  | OoT Switch 2 remake (1.1.1), on PC | Lichii build 457 | [Lichii](docs/Lichii.md), with [per-part colors](docs/Lichii.md#per-part-colors) (API) on all three tunics |
 
 - **Stream control:** [Twitch chat](docs/Twitch-chat.md) `!tunic` commands, [channel points and bits](docs/Channel-points-and-bits.md), a [rainbow during hype trains](docs/Hype-train.md) and [StreamElements tips](docs/StreamElements-tips.md)
 
