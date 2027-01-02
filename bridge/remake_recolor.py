@@ -5,18 +5,24 @@ block are rewritten, in the picker's Remake tint (TINT_REMAKE in app3d.js), and 
 paint the weave and stitching between them stay. Output has the input's size and format, and blocks
 are independent, so the block-linear layout in memory does not matter.
 
-    plan = prepare(data, 'astc')      # parse once per texture
-    new = plan.recolor('1e691b')      # then once per color change
+    plan = prepare(data, 'astc', 'goron')    # parse once per texture; the tunic defaults to 'kokiri'
+    new = plan.recolor('1e691b')             # then once per color change
 
-The textures come from remake_pkg (its Texture.data and .format). Give it only those of the Kokiri
-tunic: Link's other textures hold greenish khaki too (the adult's white undershirt would turn red).
+Each tunic has its own "is this the tunic's cloth" test: green (kokiri), red (goron), blue (zora).
+The textures come from remake_pkg (its Texture.data and .format). Give it only the ones remake_pkg
+marks `colored` for that tunic: Link's other textures hold look-alike colors (the adult's white
+undershirt is greenish khaki, leather straps are reddish brown).
 
-Endpoints that are not tunic green (skin, leather, metal, the reserved zero padding) keep their bytes.
+Endpoints that fail the test (skin, leather, metal, trim, the reserved zero padding) keep their bytes.
 """
 
 ASTC, BC1, BC3 = 'astc', 'bc1', 'bc3'
 # the picker's TINT_REMAKE: how bright a texture pixel shows the picked color, and the wool muting
 REF, CONTRAST, WOOL = 125.0, 1.5, 0.3
+# The picker draws no Goron or Zora model, so their reference levels are chosen here: scaled from REF
+# by how much brighter their main cloth is than the Kokiri's (median dominant channel 82 green, 94 red,
+# 146 blue), so a picked color comes out about as bright on all three tunics. Contrast and wool are shared.
+GORON_REF, ZORA_REF = 145.0, 220.0
 # a partition whose two recolored endpoints are further than this from their targets (squared, summed
 # over RGB: about 40 per channel) would look wrong: the block becomes one color instead
 TOO_FAR = 6 * 40 ** 2
@@ -54,6 +60,38 @@ def green(r, g, b):
     if mask <= 0:
         return 0.0, 0.0
     return (mask if mask < 1 else 1.0), (max(g, 0.001) / REF) ** CONTRAST
+
+
+def red(r, g, b):
+    """Like green(), for the Goron tunic: hue within about -17..+11 degrees and a saturation of at least
+    0.4. That leaves its tan trim (hue 40), leather (hue 20-30) and gray-mauve stone plates (saturation 0.2)."""
+    low = g if g < b else b
+    if r < g or r < b or r == low:
+        return 0.0, 0.0
+    chroma = r - low
+    hue = (g - b) / chroma  # in sixths of a turn from pure red
+    mask = min((chroma / r - 0.36) / 0.1, (0.22 - hue) / 0.1, (hue + 0.35) / 0.1)
+    if mask <= 0:
+        return 0.0, 0.0
+    return (mask if mask < 1 else 1.0), (r / GORON_REF) ** CONTRAST
+
+
+def blue(r, g, b):
+    """Like green(), for the Zora tunic: hue about 195..255 degrees and a saturation of at least 0.2
+    (its carved vest is grayish in places)."""
+    low = r if r < g else g
+    if b < r or b < g or b == low:
+        return 0.0, 0.0
+    chroma = b - low
+    hue = (r - g) / chroma  # in sixths of a turn from pure blue
+    mask = min((chroma / b - 0.15) / 0.1, (hue + 0.85) / 0.2, (0.5 - hue) / 0.2)
+    if mask <= 0:
+        return 0.0, 0.0
+    return (mask if mask < 1 else 1.0), (b / ZORA_REF) ** CONTRAST
+
+
+# which pixels are a tunic's own color
+TESTS = {'kokiri': green, 'goron': red, 'zora': blue}
 
 
 def tinted(color, tint, mask, level):
@@ -491,11 +529,15 @@ def void_extent(color, alpha=255):
 
 class Plan:
     """One texture, parsed once. `recolor(hex)` returns its new bytes; `stats` counts its blocks:
-    green (rewritten), other (not tunic green, kept), unreadable (reserved, e.g. padding, kept).
-    After a recolor, `flat` counts the green blocks that had to become a single color and
+    green (rewritten: tunic colored, whichever the tunic), other (not tunic colored, kept),
+    unreadable (reserved, e.g. padding, kept).
+    After a recolor, `flat` counts the rewritten blocks that had to become a single color and
     `mirrored` those whose weights were mirrored to keep an endpoint mode's order."""
 
-    def __init__(self, data, fmt):
+    def __init__(self, data, fmt, tunic='kokiri'):
+        if tunic not in TESTS:
+            raise ValueError('unknown tunic: %r' % (tunic,))
+        self.tunic, self.test = tunic, TESTS[tunic]
         self.format = format_name(fmt)
         self.data = bytes(data)
         size = 8 if self.format == BC1 else 16
@@ -503,16 +545,16 @@ class Plan:
             raise ValueError('%s data must be a multiple of %d bytes' % (self.format, size))
         self.stats = {'blocks': len(self.data) // size, 'green': 0, 'other': 0, 'unreadable': 0,
                       'flat': 0, 'mirrored': 0}
-        self.colors = {}  # source color -> (mask, level), only the tunic green ones
+        self.colors = {}  # source color -> (mask, level); mask > 0 only for the tunic's own
         if self.format == ASTC:
             self._plan_astc()
         else:
             self._plan_bc()
 
-    def _is_green(self, color):
+    def _is_tunic(self, color):
         found = self.colors.get(color)
         if found is None:
-            found = self.colors[color] = green(*color)
+            found = self.colors[color] = self.test(*color)
         return found[0] > 0
 
     def _tint_all(self, hex_color):
@@ -528,7 +570,7 @@ class Plan:
         for at in range(skip, len(data), step):
             a, b = data[at] | data[at + 1] << 8, data[at + 2] | data[at + 3] << 8
             one, two = _rgb565(a), _rgb565(b)
-            g1, g2 = self._is_green(one), self._is_green(two)
+            g1, g2 = self._is_tunic(one), self._is_tunic(two)
             if g1 or g2:
                 self.blocks.append((at, a, b, one, two))
         self.stats['green'] = len(self.blocks)
@@ -564,7 +606,7 @@ class Plan:
             block = int.from_bytes(data[at:at + 16], 'little')
             if block & 0x1ff == VOID:
                 color = (data[at + 9], data[at + 11], data[at + 13])
-                if not block >> 9 & 1 and self._is_green(color):
+                if not block >> 9 & 1 and self._is_tunic(color):
                     self.voids.append((at, color, data[at + 15]))
                     stats['green'] += 1
                 else:
@@ -572,7 +614,7 @@ class Plan:
                 continue
             found = parsed.get(block, False)
             if found is False:
-                found = parsed[block] = self._green_block(block)
+                found = parsed[block] = self._tunic_block(block)
             if found is None:
                 stats['unreadable'] += 1
             elif found:
@@ -581,20 +623,20 @@ class Plan:
             else:
                 stats['other'] += 1
 
-    def _green_block(self, block):
+    def _tunic_block(self, block):
         info = parse(block)
         if info is None:
             return None
         cems, top, start, codes, weights = info
         value = _range(top).value
-        ends, any_green = [], False
+        ends, any_tunic = [], False
         for cem, part in zip(cems, codes):
             pair = endpoints(cem, [value[c] for c in part])
             for color in pair:
-                if self._is_green(color):
-                    any_green = True
+                if self._is_tunic(color):
+                    any_tunic = True
             ends.append(pair)
-        if not any_green:
+        if not any_tunic:
             return ()
         return block, cems, top, start, codes, ends, weights
 
@@ -642,7 +684,7 @@ class Plan:
     def _encode_block(rng, cems, codes, targets, flip, cache):
         numbers, worst = [], 0
         for cem, old, (e0, e1) in zip(cems, codes, targets):
-            if cem in (0, 1, 4, 5):  # gray, never tunic green: kept, but mirroring swaps its ends
+            if cem in (0, 1, 4, 5):  # gray, never tunic colored: kept, but mirroring swaps its ends
                 if flip:
                     return None, 1 << 30
                 numbers += old
@@ -672,9 +714,9 @@ def _pack565(c):
     return (r * 31 + 127) // 255 << 11 | (g * 63 + 127) // 255 << 5 | (b * 31 + 127) // 255
 
 
-def prepare(data, fmt):
-    return Plan(data, fmt)
+def prepare(data, fmt, tunic='kokiri'):
+    return Plan(data, fmt, tunic)
 
 
-def recolor(data, fmt, hex_color):
-    return Plan(data, fmt).recolor(hex_color)
+def recolor(data, fmt, hex_color, tunic='kokiri'):
+    return Plan(data, fmt, tunic).recolor(hex_color)

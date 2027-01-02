@@ -67,7 +67,11 @@ TUNIC_TEXTURES = {
         _t('Angin_Tile_A_Alb', 'Mt_Angin'),
         _t('Mt_Angin_Acs_Player_Adult_Alb', 'Mt_Angin_Acs', 'Mt_Angin_Acs_AlphaMask'),
     ),
+    # The armor textures. `colored` ones are what a recolor rewrites (red for Goron, blue for Zora); the rest
+    # are undershirt, leather, metal and ornaments, which keep their colors like Link's belts and undershirt do.
     ('goron', 'adult'): (
+        # red cloth panels with a tan flame-edged trim (the trim stays); then the over-tunic, whose gray
+        # stone plates stay. Written together, these turned the vest, over-tunic, skirt and hood.
         _t('Mt_Angin_Armor_Adult_Goron_Alb', 'Mt_Leather'),
         _t('Mt_Vest_Armor_Adult_Goron_Alb', 'Mt_Vest'),
         _t('Mt_Inner_Armor_Adult_Goron_Alb', 'Mt_Inner', colored=False),
@@ -75,6 +79,7 @@ TUNIC_TEXTURES = {
         _t('Mt_HoodAcs_Armor_Adult_Goron_Alb', 'Mt_HoodAcs', colored=False),
     ),
     ('zora', 'adult'): (
+        # blue scaled cloth, the carved over-tunic and its trim (not seen in memory yet: named by material)
         _t('Mt_Angin_Armor_Adult_Zora_Alb', 'Mt_Angin'),
         _t('Mt_Vest_Armor_Adult_Zora_Alb', 'Mt_Vest'),
         _t('Mt_Angin_Acs_Armor_Adult_Zora_Alb', 'Mt_Angin_Acs'),

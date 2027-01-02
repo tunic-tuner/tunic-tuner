@@ -3,6 +3,7 @@
 Each recolored block is decoded (ASTC with tools/astc.cjs, BC here) and compared with the picker's
 per-pixel tint of the decoded original. The ASTC tests need node and are skipped without it."""
 import base64
+import os
 import random
 import shutil
 import subprocess
@@ -11,30 +12,42 @@ from pathlib import Path
 
 from bridge import remake_pkg, remake_recolor as rr
 
+try:
+    zstd = remake_pkg._zstd()
+except remake_pkg.RemakePackageError:
+    zstd = None
+
 ROOT = Path(__file__).resolve().parent.parent
 DECODE = """const astc = require(process.argv[1]); const chunks = [];
 process.stdin.on('data', d => chunks.push(d));
 process.stdin.on('end', () => { const s = Buffer.concat(chunks), n = s.length / 16;
-  const px = astc.decode(s, 8 * n, 8, 8, 8, true);
+  const bw = +process.argv[2], bh = +process.argv[3], px = astc.decode(s, bw * n, bh, bw, bh, true);
   process.stdout.write(astc.lastBad + ' ' + px.toString('base64')); });"""
 RED, BLUE = 'c81e1e', '2860c8'
 GREENS = ((50, 90, 35), (75, 120, 50), (60, 80, 40), (40, 70, 30), (90, 110, 60), (35, 60, 25))
 BROWN = (130, 80, 45)
+# made-up cloth colors of the other tunics, and colors on their textures that must not change
+REDS = ((120, 20, 28), (145, 25, 35), (90, 25, 25), (105, 18, 22), (130, 35, 40), (75, 22, 20))
+BLUES = tuple((int(70 * k), int(100 * k), int(165 * k)) for k in (1.0, 1.15, 0.65, 0.85, 1.05, 0.7))
+TUNIC_COLORS = {'kokiri': GREENS, 'goron': REDS, 'zora': BLUES}
+# tan trim, leather, gray-mauve stone plate, metal gray (none of the tunics' tests may take them)
+OTHERS = ((160, 135, 85), (130, 80, 45), (75, 62, 68), (120, 118, 115))
 MODES_BY_CEM = (6, 8, 9, 10, 12, 13)
 
 
-def astc_decode(data):
-    """[block][pixel] (r, g, b, a) of 8x8 blocks, and how many the decoder refused."""
-    out = subprocess.run(['node', '-e', DECODE, str(ROOT / 'tools' / 'astc.cjs')], input=data,
+def astc_decode(data, bw=8, bh=8):
+    """[block][pixel] (r, g, b, a) of bw x bh blocks, and how many the decoder refused."""
+    out = subprocess.run(['node', '-e', DECODE, str(ROOT / 'tools' / 'astc.cjs'), str(bw), str(bh)], input=data,
                          capture_output=True, check=True).stdout.split()
     px, n = base64.b64decode(out[1]), len(data) // 16
-    blocks = [[tuple(px[((y * 8 * n) + b * 8 + x) * 4:][:4]) for y in range(8) for x in range(8)] for b in range(n)]
+    blocks = [[tuple(px[(i := ((y * bw * n) + b * bw + x) * 4):i + 4]) for y in range(bh) for x in range(bw)]
+              for b in range(n)]
     return blocks, int(out[0])
 
 
-def expected(pixel, color):
-    """The picker's shader (REMAKE_TINT_GLSL) on one stored pixel."""
-    mask, level = rr.green(*pixel[:3])
+def expected(pixel, color, tunic='kokiri'):
+    """The picker's shader (REMAKE_TINT_GLSL) on one stored pixel, with the tunic's own test."""
+    mask, level = rr.TESTS[tunic](*pixel[:3])
     return rr.tinted(pixel[:3], rr.tint_color(color), mask, level)
 
 
@@ -91,7 +104,7 @@ def make_block(rnd, mode, cem, ends):
             first, second = second, first
         near = rng.near
         if cem in (6, 10):
-            codes += [near[c] for c in second] + [near[int(256 * sum(first) / sum(second))]]
+            codes += [near[c] for c in second] + [near[min(255, int(256 * sum(first) / sum(second)))]]
             codes += [near[200], near[120]] if cem == 10 else []
         elif cem in (8, 12):
             for c in range(3):
@@ -106,13 +119,13 @@ def make_block(rnd, mode, cem, ends):
     return block.to_bytes(16, 'little')
 
 
-def green_blocks(parts=1, seed=1):
+def green_blocks(parts=1, seed=1, colors=GREENS):
     rnd = random.Random(seed)
     blocks = []
     for mode in usable_modes():
         for cem in MODES_BY_CEM:
             for _ in range(4):
-                ends = [rnd.sample(GREENS, 2) for _ in range(parts)]
+                ends = [rnd.sample(colors, 2) for _ in range(parts)]
                 block = make_block(rnd, mode, cem, ends)
                 if block:
                     blocks.append((cem, block))
@@ -121,10 +134,10 @@ def green_blocks(parts=1, seed=1):
 
 @unittest.skipUnless(shutil.which('node'), 'node is needed to decode ASTC')
 class AstcTests(unittest.TestCase):
-    def check(self, data, color, worst=12.0, mean=4.0, corr=0.96):
+    def check(self, data, color, worst=12.0, mean=4.0, corr=0.96, tunic='kokiri'):
         # Not zero: the tint curves (contrast 1.5), so mixing two tinted ends differs a little from
         # tinting each mixed pixel, most in these high-contrast made-up blocks.
-        plan = rr.prepare(data, 'astc')
+        plan = rr.prepare(data, 'astc', tunic)
         new = plan.recolor(color)
         self.assertEqual(len(new), len(data))
         before, bad_before = astc_decode(data)
@@ -134,7 +147,7 @@ class AstcTests(unittest.TestCase):
         for i, (old, now) in enumerate(zip(before, after)):
             error = 0
             for a, b in zip(old, now):
-                target = expected(a, color)
+                target = expected(a, color, tunic)
                 error += sum(abs(x - y) for x, y in zip(target, b[:3])) / 3
                 self.assertLessEqual(abs(a[3] - b[3]), 6, 'alpha moved in block %d' % i)
                 want.append(luma(target))
@@ -164,6 +177,35 @@ class AstcTests(unittest.TestCase):
             self.assertGreater(len(blocks), 10)
             # partitions share their weights: one whose ends the tint swaps is pulled together
             self.check(b''.join(b for _, b in blocks), RED, worst=16.0, mean=5.0, corr=0.91)
+
+    def test_goron_and_zora_cloth(self):
+        for tunic, channel_color in (('goron', RED), ('zora', BLUE)):
+            for parts in (1, 2):
+                blocks = green_blocks(parts, seed=10 + parts, colors=TUNIC_COLORS[tunic])
+                data = b''.join(b for _, b in blocks)
+                for color in (RED, BLUE):
+                    plan, _, after = self.check(data, color, worst=20.0, mean=7.0, corr=0.9, tunic=tunic)
+                    self.assertGreater(plan.stats['green'], 0.9 * len(blocks), (tunic, color))
+                    self.assertEqual(plan.stats['flat'] if parts == 1 else 0, 0)
+
+    def test_goron_and_zora_leave_other_colors(self):
+        rnd = random.Random(13)
+        mode = usable_modes()[0]
+        made = [make_block(rnd, mode, cem, [(c, c)]) for c in OTHERS + GREENS[:2] for cem in (6, 8, 9)]
+        data = b''.join(b for b in made if b) + bytes(16)
+        for tunic in ('goron', 'zora'):
+            other = data + b''.join(b for _, b in green_blocks(colors=BLUES if tunic == 'goron' else REDS))
+            plan = rr.prepare(other, 'astc', tunic)
+            self.assertEqual(plan.recolor('1e691b'), other, tunic)
+            self.assertEqual(plan.stats['green'], 0, tunic)
+
+    def test_goron_void_extent(self):
+        data = rr.void_extent(REDS[0]).to_bytes(16, 'little') + rr.void_extent(OTHERS[0]).to_bytes(16, 'little')
+        new = rr.recolor(data, 'astc', BLUE, 'goron')
+        after, bad = astc_decode(new)
+        self.assertEqual(bad, 0)
+        self.assertEqual(after[0][0][:3], expected(REDS[0], BLUE, 'goron'))
+        self.assertEqual(new[16:], data[16:])
 
     def test_swapped_and_blue_contracted_endpoints(self):
         # random weights and codes, so the stored order is sometimes the contracted one
@@ -294,6 +336,82 @@ class BcTests(unittest.TestCase):
         self.assertEqual((plan.stats['green'], plan.stats['other']), (0, 2))
 
 
+class TunicBcTests(unittest.TestCase):
+    def test_bc1_and_bc3_for_goron_and_zora(self):
+        for tunic, colors in (('goron', REDS), ('zora', BLUES)):
+            rnd = random.Random(5)
+            made = [bc_block(rr._pack565(rnd.choice(colors)), rr._pack565(rnd.choice(colors)), rnd.getrandbits(32))
+                    for _ in range(150)]
+            trim = bc_block(rr._pack565(OTHERS[0]), rr._pack565(OTHERS[1]), 0x1b1b1b1b)
+            for fmt, head in (('bc1', b''), ('bc3', bytes(range(8)))):
+                data = b''.join(head + b for b in made + [trim])
+                for color in ('1e691b', BLUE, 'ffffff'):
+                    plan = rr.prepare(data, fmt, tunic)
+                    new = plan.recolor(color)
+                    size = len(head) + 8
+                    self.assertEqual(new[-size:], data[-size:])
+                    errors = []
+                    for at in range(len(head), len(data) - size, size):
+                        for a, b in zip(bc_decode(data[at:at + 8], fmt == 'bc3'), bc_decode(new[at:at + 8], fmt == 'bc3')):
+                            if a[3]:
+                                want = expected(a, color, tunic)
+                                errors.append(sum(abs(x - y) for x, y in zip(want, b[:3])) / 3)
+                        self.assertEqual(new[at - len(head):at], head)
+                    self.assertEqual(plan.stats['green'], 150)
+                    self.assertLess(sum(errors) / len(errors), 5.0, (tunic, fmt, color))
+
+    def test_each_tunic_takes_only_its_own_color(self):
+        for tunic, colors in TUNIC_COLORS.items():
+            for name, test in rr.TESTS.items():
+                for color in colors:
+                    self.assertEqual(test(*color)[0] > 0, name == tunic, (name, color))
+            for color in OTHERS:
+                self.assertEqual(rr.TESTS[tunic](*color)[0], 0, (tunic, color))
+
+
+# the player's own package, read only (as in test_remake_pkg.py)
+REAL = os.environ.get('REMAKE_NUP') or (
+    '/mnt/c/Users/taylo/Desktop/Emulation/Switch2/Games/The Legend of Zelda Ocarina of Time/'
+    'The Legend of Zelda Ocarina of Time [0400486024DEC000][v131072].nup')
+
+
+@unittest.skipUnless(os.path.isfile(REAL) and zstd and shutil.which('node'), 'no game package here (or no zstd/node)')
+class RealArmorTests(unittest.TestCase):
+    """The real Goron and Zora textures, every mip level, decoded before and after (a few minutes).
+    Blocks decode on their own, so the block-linear order does not matter."""
+
+    def test_armor_textures(self):
+        for tunic, color in (('goron', BLUE), ('zora', RED)):
+            textures = remake_pkg.read_tunic_textures(REAL, tunic, 'adult')
+            for row in remake_pkg.TUNIC_TEXTURES[(tunic, 'adult')]:
+                if not row.colored:
+                    continue
+                t = textures[row.name]
+                plan = rr.prepare(t.data, t.format, tunic)
+                new = plan.recolor(color)
+                blocks = [i for i in range(0, len(t.data), 16) if new[i:i + 16] != t.data[i:i + 16]]
+                old, bad_old = astc_decode(t.data, t.block_width, t.block_height)
+                now, bad_now = astc_decode(new, t.block_width, t.block_height)
+                self.assertEqual(bad_old, bad_now, row.name)
+                inside = outside = moved = 0
+                error = 0.0
+                for a_block, b_block in zip(old, now):
+                    for a, b in zip(a_block, b_block):
+                        mask = rr.TESTS[tunic](*a[:3])[0]
+                        if mask == 0:
+                            outside += 1
+                            moved += max(abs(x - y) for x, y in zip(a[:3], b[:3])) > 24
+                        elif mask == 1:
+                            inside += 1
+                            error += sum(abs(x - y) for x, y in zip(expected(a, color, tunic), b)) / 3
+                print('  %-40s %d/%d blocks changed, %d flat; tunic pixels off by %.2f, '
+                      'other pixels moved %d of %d (%.3f%%)' % (
+                          row.name, len(blocks), len(t.data) // 16, plan.stats['flat'], error / inside,
+                          moved, outside, 100 * moved / max(outside, 1)))
+                self.assertLess(error / inside, 4.0, row.name)
+                self.assertLess(moved, 0.01 * (inside + outside), row.name)
+
+
 class InputTests(unittest.TestCase):
     def test_formats(self):
         self.assertEqual([rr.format_name(f) for f in (0x1a06, 0x1c06, 0x2e06, 0x3a01, 'bc3')],
@@ -303,10 +421,12 @@ class InputTests(unittest.TestCase):
                 rr.format_name(bad)
         with self.assertRaises(ValueError):
             rr.prepare(bytes(9), 'bc1')
+        with self.assertRaises(ValueError):
+            rr.prepare(bytes(8), 'bc1', 'gerudo')
 
     def test_takes_the_package_readers_format_names(self):
-        for tunic in (('kokiri', 'child'), ('kokiri', 'adult')):
-            self.assertTrue(remake_pkg.TUNIC_TEXTURES[tunic])
+        for tunic, age in remake_pkg.TUNIC_TEXTURES:
+            self.assertIn(tunic, rr.TESTS)
         names = {f[0] for f in remake_pkg._FORMATS.values()} - {'BC7'}  # no tunic texture is BC7
         self.assertEqual({rr.format_name(n) for n in names}, {'astc', 'bc1', 'bc3'})
 
