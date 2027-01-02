@@ -1,7 +1,7 @@
 """The HTTP API the picker page talks to (CORS only for pages from localhost / 127.0.0.1, the hosted picker and configured extra origins).
 
   GET  /status, GET /state, POST /colors?target=retroarch|soh|azahar|pj64|lichii, POST /restore?target=soh|azahar|pj64|lichii
-  (target=lichii, on when a Remake package is set, recolors the Kokiri tunic only; it answers 501 for an unsupported
+  (target=lichii, on when a Remake package is set, recolors the Kokiri, Goron and Zora tunics; it answers 501 for an unsupported
    game or build. /status: lichii (connected) and lichii_game: {state: ready|waiting|unsupported, message})
   (target=azahar answers 501 when Azahar runs a game other than Ocarina of Time 3D, Europe or USA;
    target=retroarch answers 501, writing nothing, unless it runs a known Ocarina of Time build: n64_versions.py.

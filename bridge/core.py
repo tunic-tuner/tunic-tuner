@@ -19,8 +19,7 @@ class Core:
         """colors: {tunic: 'rrggbb'} from bridge.colors; target: 'retroarch', 'soh' (needs Sail), 'azahar', 'pj64' or 'lichii'.
 
         Raises oot3d.NotSupported (nothing recorded) when Azahar, RetroArch or Lichii runs a game that cannot take
-        colors, RetroArch cannot be asked which game it runs, or 'lichii' gets no Kokiri color (the only one it
-        recolors; only that one is recorded)."""
+        colors, or RetroArch cannot be asked which game it runs."""
         if not self.has_target(target):
             raise ValueError('unknown target: %r' % target)
         if not colors:

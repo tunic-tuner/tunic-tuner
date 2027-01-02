@@ -32,13 +32,29 @@ def green_bc1(seed):
     return bytes(out)
 
 
-NAMES = sorted({t.name for age in ('adult', 'child') for t in pkg.TUNIC_TEXTURES[('kokiri', age)]})
-TEXTURES = {name: green_bc1(i + 10) for i, name in enumerate(NAMES)}
+def tinted_bc1(seed, tunic):
+    """The same in Goron reds or Zora blues, so the recolor's test takes them."""
+    picks = locate_test.noise(2048, seed)
+    out = bytearray()
+    for at in range(0, 2048, 8):
+        hi, lo = 24 + picks[at] % 7, 14 + picks[at + 1] % 5
+        a, b = ((hi << 11) | 4, (lo << 11) | 2) if tunic == 'goron' else ((4 << 5) | hi, (2 << 5) | lo)
+        out += struct.pack('<HH', a, b) + picks[at + 4:at + 8]
+    return bytes(out)
+
+
+TUNIC_OF = li._TUNIC_OF
+NAMES = sorted(TUNIC_OF)
+TEXTURES = {name: green_bc1(i + 10) if TUNIC_OF[name] == 'kokiri' else tinted_bc1(i + 10, TUNIC_OF[name])
+            for i, name in enumerate(NAMES)}
 ADULT = [t.name for t in pkg.TUNIC_TEXTURES[('kokiri', 'adult')]]
+CHILD = [t.name for t in pkg.TUNIC_TEXTURES[('kokiri', 'child')]]
+GORON = [n for n in NAMES if TUNIC_OF[n] == 'goron']
+ZORA = [n for n in NAMES if TUNIC_OF[n] == 'zora']
 
 
 def recolored(name, color):
-    return rr.prepare(TEXTURES[name], 'bc1').recolor(color)
+    return rr.prepare(TEXTURES[name], 'bc1', TUNIC_OF[name]).recolor(color)
 
 
 class Stub(locate_test.MapStub):
@@ -116,6 +132,9 @@ class Fixture(unittest.TestCase):
         kw.setdefault('retry', 0.05)
         kw.setdefault('interval', 0.01)
         kw.setdefault('rescan', 60)
+        kw.setdefault('recheck', 60)
+        kw.setdefault('look', 0.05)
+        kw.setdefault('settle', 0)
         out = Lichii('127.0.0.1', stub.port, self.package(), timeout=2, **kw)
         self.addCleanup(out.close)
         return out
@@ -126,6 +145,14 @@ class Fixture(unittest.TestCase):
         for name, address in places.items():
             stub.put(address, TEXTURES[name])
         return places
+
+    def move(self, stub, places, to, color):
+        """The game moves the written copies and reuses the old memory."""
+        moved = {name: to + 0x2000 * i for i, name in enumerate(places)}
+        for name, address in places.items():
+            stub.put(moved[name], recolored(name, color))
+            stub.put(address, locate_test.noise(2048, 99))
+        return moved
 
     def holds(self, stub, places, color):
         return all(stub.region(a, len(TEXTURES[n])) == (recolored(n, color) if color else TEXTURES[n])
@@ -197,7 +224,7 @@ class Write(Fixture):
         second = self.load(stub, at=ALIAS)
         out = self.output(stub)
         self.assertTrue(wait_for(out.connected))
-        self.assertEqual(out.apply({'kokiri': 'C81E1E', 'goron': '112233'}), {'kokiri': 'C81E1E'})
+        self.assertEqual(out.apply({'kokiri': 'C81E1E', 'goron': '112233'}), {'kokiri': 'C81E1E', 'goron': '112233'})
         self.assertTrue(wait_for(lambda: self.holds(stub, places, 'c81e1e') and self.holds(stub, second, 'c81e1e')))
         self.assertNotEqual(recolored(ADULT[0], 'c81e1e'), TEXTURES[ADULT[0]])
         out.apply({'kokiri': '2860c8'})
@@ -213,10 +240,93 @@ class Write(Fixture):
         out.apply({'kokiri': 'c81e1e'})
         self.assertTrue(wait_for(lambda: self.holds(stub, places, 'c81e1e')))
 
-    def test_only_kokiri(self):
-        out = self.output(self.stub())
-        with self.assertRaisesRegex(NotSupported, 'Kokiri'):
-            out.apply({'goron': '112233'})
+    def test_goron_and_zora_each_get_their_own_color(self):
+        stub = self.stub()
+        goron, zora = self.load(stub, GORON), self.load(stub, ZORA, at=HEAP + 0x8000)
+        adult = self.load(stub, at=ALIAS)
+        out = self.output(stub)
+        self.assertNotEqual(recolored(GORON[0], '2860c8'), TEXTURES[GORON[0]])
+        self.assertEqual(out.apply({'goron': '2860c8'}), {'goron': '2860c8'})
+        self.assertTrue(wait_for(lambda: self.holds(stub, goron, '2860c8')))
+        self.assertTrue(self.holds(stub, zora, None) and self.holds(stub, adult, None))
+        out.apply({'zora': 'C81E1E'})          # the Goron color stays
+        self.assertTrue(wait_for(lambda: self.holds(stub, zora, 'c81e1e')))
+        self.assertTrue(self.holds(stub, goron, '2860c8') and self.holds(stub, adult, None))
+        out.restore()
+        self.assertTrue(wait_for(lambda: all(self.holds(stub, p, None) for p in (goron, zora, adult))))
+
+    def test_tunic_not_worn_yet_is_colored_when_it_appears(self):
+        stub = self.stub()
+        adult = self.load(stub)
+        out = self.output(stub, rescan=0.1)
+        out.apply({'kokiri': 'c81e1e', 'goron': '2860c8'})
+        self.assertTrue(wait_for(lambda: self.holds(stub, adult, 'c81e1e')))
+        self.assertTrue(wait_for(lambda: 'Goron tunic' in out.status()['message']), out.status())
+        goron = self.load(stub, GORON, at=ALIAS)            # the tunic is put on
+        self.assertTrue(wait_for(lambda: self.holds(stub, goron, '2860c8')))
+        self.assertTrue(wait_for(lambda: 'Goron' not in out.status()['message']))
+
+    def test_child_and_adult_switch(self):
+        stub = self.stub()
+        adult = self.load(stub)
+        out = self.output(stub, rescan=0.1)
+        out.apply({'kokiri': 'c81e1e'})
+        self.assertTrue(wait_for(lambda: self.holds(stub, adult, 'c81e1e')))
+        child = self.load(stub, CHILD, at=HEAP + 0x8000)    # a child save is loaded
+        self.assertTrue(wait_for(lambda: self.holds(stub, child, 'c81e1e')))
+        out.apply({'kokiri': '2860c8'})
+        self.assertTrue(wait_for(lambda: self.holds(stub, child, '2860c8')))
+        out.restore()
+        self.assertTrue(wait_for(lambda: self.holds(stub, child, None)))
+
+    def test_late_copies_are_looked_for_until_the_set_settles(self):
+        """The Goron case: the copy the game draws appears seconds after the first, as a buffer that fills."""
+        stub = self.stub()
+        early = self.load(stub, GORON)
+        out = self.output(stub, settle=2.0, look=0.05)      # the periodic rescan (60 s) would be far too late
+        out.apply({'goron': '2860c8'})
+        self.assertTrue(wait_for(lambda: self.holds(stub, early, '2860c8')))
+        stub.put(ALIAS, TEXTURES[GORON[0]][:64])            # only its first bytes are there
+        time.sleep(0.3)
+        self.assertEqual(stub.region(ALIAS, 2048)[64:], bytes(2048 - 64), 'not written while incomplete')
+        late = self.load(stub, GORON, at=ALIAS)
+        self.assertTrue(wait_for(lambda: self.holds(stub, late, '2860c8')))
+        self.assertTrue(self.holds(stub, early, '2860c8'))
+
+    def test_stale_copy_is_found_and_written_again_without_a_color_change(self):
+        stub = self.stub()
+        places = self.load(stub)
+        out = self.output(stub, recheck=0.05)
+        out.apply({'kokiri': 'c81e1e'})
+        self.assertTrue(wait_for(lambda: self.holds(stub, places, 'c81e1e')))
+        for address in places.values():          # the game reloaded the originals over them
+            stub.put(address, TEXTURES[[n for n, a in places.items() if a == address][0]])
+        self.assertTrue(wait_for(lambda: self.holds(stub, places, 'c81e1e')))
+
+    def test_moved_copy_is_followed_by_what_was_written(self):
+        stub = self.stub()
+        places = self.load(stub)
+        out = self.output(stub, recheck=60)
+        out.apply({'kokiri': 'c81e1e'})
+        self.assertTrue(wait_for(lambda: self.holds(stub, places, 'c81e1e')))
+        moved = self.move(stub, places, HEAP + 0x10000, 'c81e1e')
+        out.apply({'kokiri': '2860c8'})
+        self.assertTrue(wait_for(lambda: self.holds(stub, moved, '2860c8')))
+        for address in places.values():
+            self.assertEqual(stub.region(address, 2048), locate_test.noise(2048, 99))
+
+    def test_restore_reaches_copies_moved_since_the_last_write(self):
+        stub = self.stub()
+        places = self.load(stub)
+        goron = self.load(stub, GORON, at=ALIAS)
+        out = self.output(stub)
+        out.apply({'kokiri': 'c81e1e', 'goron': '2860c8'})
+        self.assertTrue(wait_for(lambda: self.holds(stub, places, 'c81e1e') and self.holds(stub, goron, '2860c8')))
+        moved = self.move(stub, places, HEAP + 0x10000, 'c81e1e')
+        out.restore()
+        self.assertTrue(wait_for(lambda: self.holds(stub, moved, None) and self.holds(stub, goron, None)))
+        for address in places.values():
+            self.assertEqual(stub.region(address, 2048), locate_test.noise(2048, 99))
 
     def test_latest_color_wins_without_a_backlog(self):
         stub = self.stub()
@@ -224,8 +334,8 @@ class Write(Fixture):
         out = self.output(stub)
         self.assertTrue(wait_for(out.connected))
         painted = []
-        real = out._write
-        out._write = lambda color: (painted.append(color), real(color))
+        real = out._paint
+        out._paint = lambda wanted: (painted.append(wanted.get('kokiri')), real(wanted))
         stub.delay = 0.02                      # a slow write, as the real one is
         for i in range(40):
             out.apply({'kokiri': '%02x8020' % (i * 6)})
@@ -289,7 +399,7 @@ class Wiring(Fixture):
         self.assertTrue(core.has_target('lichii'))
         self.assertFalse(Core(RetroArch('127.0.0.1', 1)).has_target('lichii'))
         core.apply({'kokiri': 'c81e1e', 'zora': '000000'}, 'lichii')
-        self.assertEqual(core.state.snapshot(), {'target': 'lichii', 'colors': {'kokiri': 'c81e1e'}})
+        self.assertEqual(core.state.snapshot(), {'target': 'lichii', 'colors': {'kokiri': 'c81e1e', 'zora': '000000'}})
         self.assertTrue(wait_for(lambda: self.holds(stub, places, 'c81e1e')))
         core.restore('lichii')
         self.assertEqual(core.state.snapshot(), {'target': 'lichii', 'colors': {}})

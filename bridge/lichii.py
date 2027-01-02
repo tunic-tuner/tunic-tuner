@@ -1,12 +1,17 @@
-"""The 'lichii' output: recolors Link's Kokiri tunic in the OoT Remake running in Lichii (see docs/Lichii.md).
+"""The 'lichii' output: recolors Link's Kokiri, Goron and Zora tunics in the OoT Remake running in Lichii (see docs/Lichii.md).
 
 The game's colors are painted into textures, so this finds the textures the game keeps in memory
 (bridge/remake_locate.py), recolors the player's own copies (bridge/remake_pkg.py reads them from the game
 package, bridge/remake_recolor.py recolors them) and writes them over the GDB stub (bridge/gdb_remote.py).
 
 One worker thread does all the talking: a color request only records the latest wanted color, so requests
-that arrive while a write (about 1.4 s) runs are merged, never queued. Nothing is written unless the
+that arrive while a write (a few seconds) runs are merged, never queued. Nothing is written unless the
 running game is the supported build, and nothing before a color is asked for.
+
+The game moves, drops and adds copies of its textures while it runs, so this follows the rule in docs/Lichii.md:
+a copy is written only after its whole texture was compared (the locator) and a few pieces of it are compared
+again just before writing; a failed check means searching again, for what was written as well as the originals;
+new copies are searched for until the set holds still, then now and then.
 
 Lichii build 457's stub listens on every network interface with no password: anyone who can reach its
 port can read and change the game's memory.
@@ -20,6 +25,7 @@ import time
 import traceback
 
 from . import gdb_remote, remake_locate, remake_pkg, remake_recolor
+from .colors import TUNICS
 from .oot3d import NotSupported
 
 LICHII_PORT = 6543
@@ -33,6 +39,9 @@ _NOTE = struct.pack('<III', 4, 20, 3) + b'GNU\0'
 _PROGRAM_ID = re.compile(r'Program Id:\s*0x([0-9a-fA-F]+)')
 _SCAN_CHUNK = 1 << 16
 _CHECKS = 4          # pieces of a texture compared before each write
+# The textures painted in the tunic's own color, and which tunic each belongs to. Child and adult Link share one.
+_SETS = (('kokiri', 'adult'), ('kokiri', 'child'), ('goron', 'adult'), ('zora', 'adult'))
+_TUNIC_OF = {t.name: tunic for tunic, age in _SETS for t in remake_pkg.TUNIC_TEXTURES[(tunic, age)] if t.colored}
 # The child's cloth trim is mostly flat, which forces a scan step 17 times finer than the others: looked for
 # only once other textures of the child set show up.
 _NARROW = 'Mt_PantsParts_Player_Child_Alb'
@@ -61,9 +70,14 @@ def find_build_id(gdb, module, mappings):
     return None
 
 
-def _check_offsets(original):
-    """Where a texture is compared before writing it: pieces spread over it that are not flat."""
-    usable = [at for at, _ in remake_locate._pieces(original)] or [0]
+def _check_offsets(original, held):
+    """Where a copy is compared before writing it: pieces spread over it that are not flat, and that differ from
+    the original when it holds a recolor (so a reloaded original is not mistaken for it)."""
+    usable = [at for at, _ in remake_locate._pieces(original)]
+    if held is not original:
+        usable = [at for at in usable
+                  if held[at:at + remake_locate.PIECE] != original[at:at + remake_locate.PIECE]] or usable
+    usable = usable or [0]
     step = max(1, len(usable) // _CHECKS)
     return usable[::step][:_CHECKS]
 
@@ -71,29 +85,36 @@ def _check_offsets(original):
 class Lichii:
     """apply({tunic: 'rrggbb'}) and restore() return at once; the worker thread does the rest.
 
-    nup: the player's own game package. interval: least seconds between writes. rescan: how often, while a
-    color is on, memory is searched again for copies the game loaded since. retry: seconds between
+    nup: the player's own game package. interval: least seconds between writes. recheck: how often the known
+    copies are compared. rescan: how often, while a color is on, memory is searched again for copies the game
+    loaded since. After a search finds new copies it is repeated every `look` seconds until none appear for
+    `settle` seconds (the copy the game draws can load seconds after the first). retry: seconds between
     connection attempts."""
 
     def __init__(self, host='127.0.0.1', port=LICHII_PORT, nup='', interval=0.25, rescan=15.0, retry=2.0,
-                 timeout=30.0, find_build=find_build_id):
+                 timeout=30.0, find_build=find_build_id, recheck=2.0, look=2.0, settle=8.0):
         self.addr, self.nup = (host, port), nup
         self.interval, self.rescan, self.retry, self.timeout = interval, rescan, retry, timeout
+        self.recheck, self.look, self.settle = recheck, look, settle
         self.find_build = find_build
         self.lock = threading.Lock()
         self.wake = threading.Event()
         self.stopping = threading.Event()
-        self.wanted = None            # 'rrggbb' to show, or None: the game's own colors
-        self.done = None              # what the last finished write showed
+        self.wanted = {}              # {tunic: 'rrggbb'} to show; empty: the game's own colors
+        self.done = {}                # what the last finished write showed
         self._state = ('waiting', 'Waiting for Lichii at %s:%d (turn on its GDB stub). %s' % (host, port, WARNING))
         self.gdb = None
-        self.textures = None          # {name: remake_pkg.Texture}, read once
+        self.textures = None          # {name: remake_pkg.Texture}, the colored ones, read once
         self.plans = {}               # name -> remake_recolor.Plan
+        self.painted = {}             # name -> (color, the recolored bytes)
+        self.offsets = {}             # (name, held bytes) -> where to compare
         self.copies = {}              # name -> {address: the bytes it should hold now}
-        self.stale = False
+        self.lost = {}                # name -> what a copy that failed its check had been written with
+        self.searched = set()         # tunics searched for on this connection
+        self.stale = False            # a copy failed its check: search again
         self.narrow_tried = False
         self.refused = False          # the last attempt found a game or build that is not supported
-        self.scanned = 0.0
+        self.scanned = self.checked = self.settled_at = 0.0
         self.thread = threading.Thread(target=self._run, daemon=True)
         self.thread.start()
 
@@ -107,24 +128,25 @@ class Lichii:
         return self.status()['state'] == 'ready'
 
     def apply(self, colors):
-        """Queue the Kokiri color (the only tunic the recolor covers); the colors it took. Latest wins."""
+        """Queue the colors of any of the three tunics; the ones it took. Latest wins per tunic."""
         state = self.status()
         if state['state'] == 'unsupported':
             raise NotSupported(state['message'])
-        if 'kokiri' not in colors:
-            raise NotSupported('the Remake in Lichii can only recolor the Kokiri tunic for now')
+        taken = {t: c for t, c in colors.items() if t in TUNICS}
+        if not taken:
+            raise NotSupported('no tunic color for the Remake in Lichii')
         with self.lock:
-            self.wanted = colors['kokiri'].lower()
+            self.wanted = dict(self.wanted, **{t: c.lower() for t, c in taken.items()})
         self.wake.set()
-        return {'kokiri': colors['kokiri']}
+        return taken
 
     def restore(self):
         """The game's own textures again, written back from the package."""
         with self.lock:
-            self.wanted = None
+            self.wanted = {}
         self.wake.set()
 
-    def close(self, wait=15.0):
+    def close(self, wait=60.0):
         """Restore, disconnect and stop. Waits for the write-back."""
         self.restore()
         self.stopping.set()
@@ -141,7 +163,8 @@ class Lichii:
         while True:
             stopping = self.stopping.is_set()
             try:
-                if self.gdb is None and not stopping:
+                # when stopping, reconnect only to take a color back off
+                if self.gdb is None and (not stopping or self._recolored()):
                     self._connect()
                 if self.gdb is not None:
                     self._work()
@@ -159,11 +182,14 @@ class Lichii:
                 break
             with self.lock:
                 pending = self.wanted != self.done
+                colored = bool(self.wanted)
             # a refused game is asked again rarely: every look connects, which pauses it for a moment
-            self.wake.wait(self.interval if pending and self.gdb else self.retry * (15 if self.refused else 1))
+            wait = self.retry * (15 if self.refused else 1)
+            if self.gdb:
+                wait = self.interval if pending else min(wait, self.recheck, self.look) if colored else wait
+            self.wake.wait(wait)
             self.wake.clear()
         self._disconnect()
-
     def _disconnect(self):
         gdb, self.gdb = self.gdb, None
         if gdb:
@@ -198,8 +224,8 @@ class Lichii:
             gdb.close()
             raise
         self.gdb = gdb
-        self.done = None                  # a new connection: show the wanted color again
-        self.scanned = 0.0
+        self.done = None                  # a new connection: show the wanted colors again
+        self.searched = set()             # and search again
         self._set_state('ready', 'Lichii connected. %s' % WARNING)
 
     def _refuse(self, gdb, why):
@@ -213,31 +239,39 @@ class Lichii:
             wanted = self.wanted
         # also how a closed Lichii is noticed while nothing is being written
         self.gdb.info()
-        if wanted is None:
-            if self.done is not None or any(self._recolored()):
-                self._write(None)
-            self.done = None
-        elif wanted != self.done:
-            self._write(wanted)
-            self.done = wanted
-        elif time.monotonic() - self.scanned >= self.rescan:
-            if self._scan():
-                self._write(wanted)
+        if not wanted:
+            if self.done or self._recolored():
+                self._restore()
+            self.done = {}
+            return
+        now = time.monotonic()
+        if now - self.checked >= self.recheck:
+            self._check()
+        due = self.look if now < self.settled_at else self.rescan
+        if self.stale or not set(wanted) <= self.searched or now - self.scanned >= due:
+            self._scan(set(wanted))
+        self._paint(wanted)
+        if self.stale:      # a copy failed its check while writing: find where it went
+            self._scan(set(wanted))
+            self._paint(wanted)
+        self.done = wanted
+        self._report(wanted)
 
     def _recolored(self):
-        return [a for name, copies in self.copies.items() for a, data in copies.items()
-                if data is not self.textures[name].data]
+        return bool(self.lost) or any(data is not self.textures[name].data
+                                      for name, copies in self.copies.items() for data in copies.values())
 
     def _load(self):
         if self.textures is None:
-            textures = {}
-            for age in ('adult', 'child'):
-                textures.update(remake_pkg.read_tunic_textures(self.nup, 'kokiri', age))
-            self.textures = textures
+            with remake_pkg.NupPackage(self.nup) as package:
+                self.textures = {name: package.texture(name) for name in _TUNIC_OF}
 
     def _current(self, name, address, held):
         """Whether the copy still holds what we expect (what we wrote, or the original)."""
-        for at in _check_offsets(self.textures[name].data):
+        offsets = self.offsets.get((name, held))
+        if offsets is None:
+            offsets = self.offsets[(name, held)] = _check_offsets(self.textures[name].data, held)
+        for at in offsets:
             want = held[at:at + remake_locate.PIECE]
             try:
                 if self.gdb.read_memory(address + at, len(want)) != want:
@@ -246,78 +280,115 @@ class Lichii:
                 return False
         return True
 
-    def _scan(self):
-        """Look for untouched copies and add them to the known ones; True if there are new ones."""
-        self._load()
-        new = self._locate({n: t for n, t in self.textures.items() if n != _NARROW})
-        if self.stale:
-            self.narrow_tried = False
-        if any(self.copies.get(n) for n in _CHILD_ONLY) and not self.copies.get(_NARROW) and not self.narrow_tried:
-            self.narrow_tried = True      # a slow search: again only after a copy has gone
-            near = [a for n in _CHILD_ONLY for a in self.copies.get(n, {})]
-            new = self._locate({_NARROW: self.textures[_NARROW]}, near) or new
-        self.scanned = time.monotonic()
-        self.stale = False
-        return new
+    def _drop(self, name, address):
+        """A copy no longer holds what it should: forget it, and remember what it may have taken with it."""
+        held = self.copies[name].pop(address)
+        if held is not self.textures[name].data:
+            self.lost[name] = held
+        self.stale = True
 
-    def _locate(self, textures, near=None):
-        result = remake_locate.locate(self.gdb, textures, near=near)
-        new = False
-        for name, addresses in result.copies.items():
-            held = self.copies.setdefault(name, {})
-            for address in addresses:
-                if address not in held or held[address] is not self.textures[name].data:
-                    new = True
-                held[address] = self.textures[name].data
-        return new
-
-    def _write(self, color):
-        """Writes `color` (None: the originals) over every known copy that still holds what it should; scans
-        first when nothing is known or a copy has gone."""
-        self._load()
-        if color is not None and (self.stale or not any(self.copies.values())):
-            self._scan()
-        data = {}
-
-        def paint(name):
-            if name not in data:
-                texture = self.textures[name]
-                if color is None:
-                    data[name] = texture.data
-                else:
-                    plan = self.plans.get(name)
-                    if plan is None:
-                        plan = self.plans[name] = remake_recolor.prepare(texture.data, texture.format)
-                    data[name] = plan.recolor(color)
-            return data[name]
-
-        gone = False
+    def _check(self):
         for name, copies in list(self.copies.items()):
             for address, held in list(copies.items()):
-                if color is None and held is self.textures[name].data:
+                if not self._current(name, address, held):
+                    self._drop(name, address)
+        self.checked = time.monotonic()
+
+    def _scan(self, tunics, written=None):
+        """Search for the untouched textures of `tunics` and for what lost copies were written with (`written`:
+        {name: bytes}, searched instead). Copies the search confirms whole are added to the known ones."""
+        self._load()
+        if written is None:
+            targets = [(n, self.textures[n].data) for n, t in _TUNIC_OF.items() if t in tunics]
+            targets += list(self.lost.items())
+            self.searched |= tunics
+        else:
+            targets = list(written.items())
+        if self.stale:
+            self.narrow_tried = False
+        new = self._locate([(n, d) for n, d in targets if n != _NARROW])
+        narrow = [(n, d) for n, d in targets if n == _NARROW]
+        near = [a for n in _CHILD_ONLY for a in self.copies.get(n, {})]
+        if narrow and near and (new or not self.narrow_tried):
+            self.narrow_tried = True      # can be slow: again only when copies appear or have gone
+            new = self._locate(narrow, near) or new
+        self.stale = False
+        self.scanned = time.monotonic()
+        if new:
+            self.settled_at = self.scanned + self.settle
+
+    def _locate(self, targets, near=None):
+        """targets: [(name, bytes)], a name may come twice. True if a copy appeared or was reloaded."""
+        if not targets:
+            return False
+        keys = {'%s#%d' % (name, i): (name, data) for i, (name, data) in enumerate(targets)}
+        result = remake_locate.locate(self.gdb, {k: data for k, (_, data) in keys.items()}, near=near)
+        new = False
+        for key, addresses in result.copies.items():
+            name, data = keys[key]
+            held = self.copies.setdefault(name, {})
+            for address in addresses:
+                if held.get(address) is not data:
+                    new = True
+                    held[address] = data
+            if addresses and self.lost.get(name) is data:
+                del self.lost[name]
+        return new
+
+    def _bytes_for(self, name, color):
+        if color is None:
+            return self.textures[name].data
+        if self.painted.get(name, (None,))[0] != color:
+            plan = self.plans.get(name)
+            if plan is None:
+                texture = self.textures[name]
+                plan = self.plans[name] = remake_recolor.prepare(texture.data, texture.format, _TUNIC_OF[name])
+            self.painted[name] = (color, plan.recolor(color))
+            self.offsets = {k: v for k, v in self.offsets.items() if k[0] != name}
+        return self.painted[name][1]
+
+    def _paint(self, wanted):
+        """Write every known copy that does not show `wanted` yet, comparing each just before. A tunic not in
+        `wanted` gets its original."""
+        for name, copies in list(self.copies.items()):
+            if not copies:
+                continue
+            new = self._bytes_for(name, wanted.get(_TUNIC_OF[name]))
+            for address, held in list(copies.items()):
+                if held is new:
                     continue
                 if not self._current(name, address, held):
-                    del copies[address]
-                    gone = True
+                    self._drop(name, address)
                     continue
-                new = paint(name)
                 copies[address] = new     # before the write: if it breaks half way, the next check sees it
                 try:
                     self.gdb.write_memory(address, new)
                 except gdb_remote.GdbRemoteError:
                     del copies[address]
-                    gone = True
-        if gone:
-            self.stale = True
-            if color is not None and self._scan():
-                for name, copies in self.copies.items():      # the fresh copies still hold the originals
-                    for address, held in copies.items():
-                        if held is self.textures[name].data:
-                            copies[address] = paint(name)
-                            self.gdb.write_memory(address, copies[address])
-        if color is not None:
-            found = sum(map(len, self.copies.values()))
-            self._set_state('ready', ('Lichii connected, %d texture copies colored. ' % found if found else
-                                      "Lichii connected, but Link's tunic textures are not in memory yet. ") + WARNING)
-        else:
-            self._set_state('ready', 'Lichii connected. %s' % WARNING)
+                    self.stale = True
+
+    def _restore(self):
+        """The originals over every copy that holds a color, including ones the game has moved since."""
+        self._load()
+        self._check()
+        written = dict(self.lost)
+        for name, copies in self.copies.items():
+            for held in copies.values():
+                if held is not self.textures[name].data:
+                    written[name] = held
+        if written:
+            self._scan(set(), written)
+        self._paint({})
+        # what could not be found keeps its color until the game loads it again
+        self.lost, self.painted, self.stale = {}, {}, False
+        self._set_state('ready', 'Lichii connected. %s' % WARNING)
+
+    def _report(self, wanted):
+        shown = {t for t in wanted
+                 if any(self.copies.get(n) for n, owner in _TUNIC_OF.items() if owner == t)}
+        found = sum(len(c) for n, c in self.copies.items() if _TUNIC_OF[n] in wanted)
+        message = 'Lichii connected, %d texture copies colored. ' % found
+        missing = [t.title() for t in TUNICS if t in wanted and t not in shown]
+        if missing:
+            message += 'Not in memory yet, colored once worn: %s tunic. ' % ', '.join(missing)
+        self._set_state('ready', message + WARNING)
