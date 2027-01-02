@@ -48,6 +48,7 @@ def escape(payload):
 
 def unescape(data):
     """Undo `}` escapes and `*` run-length encoding."""
+    if b'}' not in data and b'*' not in data: return bytes(data)   # hex replies: megabytes with nothing to undo
     out = bytearray(); i = 0
     while i < len(data):
         b = data[i]
@@ -118,7 +119,7 @@ class GdbRemote:
         self.running = False
         self.stops = []             # stop replies seen while waiting for something else
         self.sock = None
-        self.buf = b''
+        self.buf = bytearray()
 
     # connection -------------------------------------------------------------------------------
     def connect(self):
@@ -130,7 +131,7 @@ class GdbRemote:
         except OSError as e:
             raise GdbError('cannot connect to %s:%s: %s' % (self.host, self.port, e)) from e
         self.sock.settimeout(self.timeout)
-        self.buf = b''; self.no_ack = False; self.running = False
+        self.buf = bytearray(); self.no_ack = False; self.running = False
         try:
             features = self._request(b'qSupported:multiprocess+;swbreak+;hwbreak+;vContSupported+')
             m = re.search(rb'PacketSize=([0-9a-fA-F]+)', features)
@@ -163,23 +164,25 @@ class GdbRemote:
         except socket.timeout as e: raise GdbTimeout('no answer from the stub in %gs' % self.timeout) from e
         except OSError as e: raise GdbProtocolError('connection lost: %s' % e) from e
         if not d: raise GdbProtocolError('the stub closed the connection')
-        self.buf += d
+        self.buf += d      # a bytearray: long replies arrive in many pieces
 
     def _item(self):
         """Next thing from the wire: ('ack', True/False) or ('pkt', payload). Bad checksums are nacked."""
         while True:
             while not self.buf: self._fill()
-            c = self.buf[:1]
+            c = bytes(self.buf[:1])
             if c in (b'+', b'-'):
                 self.buf = self.buf[1:]; return ('ack', c == b'+')
             if c != b'$':               # stray byte (e.g. a 0x03 echo): drop it
                 self.buf = self.buf[1:]; continue
+            seen = 1
             while True:
-                end = self.buf.find(b'#')
+                end = self.buf.find(b'#', seen)
                 if end >= 0 and len(self.buf) >= end + 3: break
+                seen = len(self.buf) if end < 0 else end    # don't rescan a long reply on every recv
                 self._fill()
-            body, cs = self.buf[1:end], self.buf[end + 1:end + 3]
-            self.buf = self.buf[end + 3:]
+            body, cs = bytes(self.buf[1:end]), bytes(self.buf[end + 1:end + 3])
+            del self.buf[:end + 3]
             try: ok = int(cs, 16) == checksum(body)
             except ValueError: ok = False
             if not ok:
@@ -243,10 +246,11 @@ class GdbRemote:
     def _chunk(self):
         return self.chunk or max(16, min(2048, (self.packet_size - 64) // 2))
 
-    def read_memory(self, addr, n):
+    def read_memory(self, addr, n, chunk=None):
+        """`chunk` overrides the bytes per `m` packet: Lichii does not limit them (see remake_locate.py)."""
         out = bytearray()
         while len(out) < n:
-            size = min(self._chunk(), n - len(out))
+            size = min(chunk or self._chunk(), n - len(out))
             a = addr + len(out)
             r = self._request(b'm%x,%x' % (a, size))
             if r[:1] == b'E' and len(r) == 3: raise GdbRemoteError(r[1:].decode(), 'read 0x%x' % a)
