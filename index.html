@@ -90,7 +90,6 @@
   </div>
   <section class="panel xport" id="apply" aria-label="Apply to your game">
     <h2>Apply to your game</h2>
-    <p class="xsub" id="applyNone" hidden>There are no tools yet to send colors to the Remake, so it is a preview only.</p>
     <div class="applyrow" id="gamerow"><span class="verlabel" id="gamelabel">Game</span>
       <div class="verseg" role="group" aria-labelledby="gamelabel" id="gameseg">
         <button type="button" class="modebtn" data-game="soh" aria-pressed="false">Ship of Harkinian</button>
@@ -99,29 +98,34 @@
         <button type="button" class="modebtn" data-game="rando" aria-pressed="false">OoT Randomizer</button>
         <button type="button" class="modebtn" data-game="azahar" aria-pressed="false" title="Azahar 3DS emulator, Ocarina of Time 3D (Europe or USA Rev 1)">Azahar (3DS)</button>
         <button type="button" class="modebtn" data-game="rando3ds" aria-pressed="false">OoT3D Randomizer</button>
+        <button type="button" class="modebtn" data-game="lichii" aria-pressed="false" title="Lichii, Ocarina of Time remake 1.1.1 on PC">Lichii (PC)</button>
       </div></div>
     <div class="applyrow" id="methodrow"><span class="verlabel" id="methodlabel">Method</span>
       <div class="verseg" role="group" aria-labelledby="methodlabel" id="methodseg"></div></div>
-    <select id="liveTarget" aria-label="Live target" hidden><option value="retroarch">RetroArch + Mupen64Plus-Next</option><option value="soh">Ship of Harkinian</option><option value="pj64">Project64</option><option value="azahar">Azahar (3DS)</option></select>
+    <select id="liveTarget" aria-label="Live target" hidden><option value="retroarch">RetroArch + Mupen64Plus-Next</option><option value="soh">Ship of Harkinian</option><option value="pj64">Project64</option><option value="azahar">Azahar (3DS)</option><option value="lichii">Lichii (Remake)</option></select>
 
     <div class="agrp" data-methods="live" data-game="soh" hidden>
     <label class="syncrow"><input type="checkbox" id="liveOn"> <b>Live: connect to the game</b> <span id="liveStatus" role="status">Off</span></label>
     <p class="xsub" id="liveGet" hidden><a href="https://github.com/tunic-tuner/tunic-tuner/releases/latest" target="_blank" rel="noopener noreferrer">Download the Tunic Bridge app</a></p>
-    <p class="xsub" id="liveSub"><span data-g="soh">The tunics in Ship of Harkinian follow the picker.</span><span data-g="ra">The tunics in RetroArch follow the picker.</span><span data-g="pj64">The tunics in Project64 follow the picker.</span><span data-g="azahar">The tunics in Azahar follow the picker.</span> Needs the small bridge program running on this computer.</p>
+    <p class="xsub" id="liveSub"><span data-g="soh">The tunics in Ship of Harkinian follow the picker.</span><span data-g="ra">The tunics in RetroArch follow the picker.</span><span data-g="pj64">The tunics in Project64 follow the picker.</span><span data-g="azahar">The tunics in Azahar follow the picker.</span><span data-g="lichii">The tunics in the Remake in Lichii follow the picker.</span> Needs the small bridge program running on this computer.</p>
     <div data-g="azahar">
       <p class="xsub">Turn on Azahar's RPC server (<b>Emulation &rarr; Configure &rarr; Debug</b>). Works with the <b>Europe</b> and <b>USA (Rev 1)</b> versions of Ocarina of Time 3D. After an area load the color comes back by itself.</p>
     </div>
-    <div class="btnrow" data-g="azahar pj64"><button type="button" class="act" id="liveRestore">Restore the game's colors</button></div>
+    <div data-g="lichii">
+      <p class="xsub">For the Switch 2 remake (1.1.1) running in <b>Lichii</b> build 457 on PC. Give the bridge your own game package (<b>.nup</b>) and turn on Lichii's GDB stub (<b>Emulation &rarr; Configure &rarr; Debugging</b>). <b>Warning:</b> that stub has no password and listens on your whole network, so only use it on a network you trust. A new color takes a few seconds.</p>
+    </div>
+    <div class="btnrow" data-g="azahar pj64 lichii"><button type="button" class="act" id="liveRestore">Restore the game's colors</button></div>
     <details class="xhelp">
       <summary>How to set it up</summary>
       <ol>
         <li data-g="ra">In RetroArch turn on <b>Settings &rarr; Network &rarr; Network Commands</b> (port 55355), then start OoT with Mupen64Plus-Next. See the <a href="https://github.com/tunic-tuner/tunic-tuner/blob/main/docs/RetroArch.md#supported-n64-builds" target="_blank" rel="noopener noreferrer">supported NTSC, PAL and GameCube builds</a>.</li>
         <li data-g="soh">In Ship of Harkinian turn on <b>Network &rarr; Sail &rarr; Enable</b> (it connects to <code>127.0.0.1:43384</code>, where the bridge listens). Unticking Live puts the vanilla colors back.</li>
         <li data-g="azahar">In Azahar, with no game running, turn on <b>Emulation &rarr; Configure &rarr; Debug &rarr; Enable RPC server</b>, then start Ocarina of Time 3D (<b>Europe</b> or <b>USA Rev 1</b>) and load a save. Unticking Live puts the game's own colors back. The RPC server has no password and is open to your whole network, so only use it on a network you trust.</li>
+        <li data-g="lichii">In Lichii turn on <b>Emulation &rarr; Configure &rarr; Debugging &rarr; Enable GDB Stub</b> (port 6543). In the bridge app's settings, set <b>OoT Remake package</b> to the full path of your own <code>.nup</code>, then quit the app and open it again (command line: <code>--remake-nup PATH</code>). With the stub on, the game waits at boot until the bridge connects, so start the bridge first. Unticking Live puts the game's own colors back. Block the port for other machines in your firewall: see the <a href="https://github.com/tunic-tuner/tunic-tuner/blob/main/docs/Lichii.md" target="_blank" rel="noopener noreferrer">Lichii guide</a>.</li>
         <li>On the hosted picker (<code>tunic-tuner.github.io/tunic-tuner</code>) the browser asks once whether this site may <b>access other apps and services on this device</b> (Chrome/Edge: &ldquo;Apps on device&rdquo;). Click <b>Allow</b>. <b>Safari</b> blocks this from a hosted page: run the picker locally (<code>Start.bat</code> or Docker) instead.</li>
         <li>Start the <b>Tunic Bridge app</b> (<a href="https://github.com/tunic-tuner/tunic-tuner/releases/latest" target="_blank" rel="noopener noreferrer">download <code>TunicBridge-windows.zip</code> or <code>TunicBridge-linux-x86_64</code></a>, no Python needed). Its settings page is at <code>127.0.0.1:8814</code>. Alternative for developers: <code>python tools/live_bridge.py</code> from the repo folder.</li>
         <li>Tick <b>Live</b> above. It says <b>Connected</b> once the bridge reaches the game.</li>
-        <li>Run the bridge on the same machine as your browser, not in Docker (even if the app is in Docker).<span data-g="ra"> If RetroArch is on another machine, set <b>RetroArch</b> to <code>HOST:55355</code> in the app's settings (command line: <code>--retroarch HOST:55355</code>).</span><span data-g="azahar"> If Azahar is on another machine, set <b>Azahar</b> to <code>HOST:45987</code> in the app's settings (command line: <code>--azahar HOST:45987</code>).</span></li>
+        <li>Run the bridge on the same machine as your browser, not in Docker (even if the app is in Docker).<span data-g="ra"> If RetroArch is on another machine, set <b>RetroArch</b> to <code>HOST:55355</code> in the app's settings (command line: <code>--retroarch HOST:55355</code>).</span><span data-g="lichii"> If Lichii is on another machine, set <b>Lichii</b> to <code>HOST:6543</code> in the app's settings (command line: <code>--lichii HOST:6543</code>).</span><span data-g="azahar"> If Azahar is on another machine, set <b>Azahar</b> to <code>HOST:45987</code> in the app's settings (command line: <code>--azahar HOST:45987</code>).</span></li>
       </ol>
       <label class="liveurl">Bridge address <input id="liveUrl" value="http://127.0.0.1:8814" spellcheck="false"></label>
     </details>
