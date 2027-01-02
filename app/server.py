@@ -19,9 +19,9 @@ FILES = {'/': ('index.html', 'text/html; charset=utf-8'),
          '/page.js': ('page.js', 'text/javascript; charset=utf-8')}
 TWITCH_ROUTES = ('/twitch/', '/chat/')
 PICKER_ROUTES = ('/status', '/state', '/colors', '/restore')
-GAMES = {'retroarch': 'RetroArch', 'soh': 'Ship of Harkinian', 'azahar': 'Azahar', 'pj64': 'Project64'}
+GAMES = {'retroarch': 'RetroArch', 'soh': 'Ship of Harkinian', 'azahar': 'Azahar', 'pj64': 'Project64', 'lichii': 'Lichii'}
 # the servers read these once, at start
-RESTART_KEYS = ('http_port', 'sail_port', 'retroarch', 'azahar', 'pj64_port', 'bind', 'twitch_channel', 'twitch_client_id')
+RESTART_KEYS = ('http_port', 'sail_port', 'retroarch', 'azahar', 'pj64_port', 'lichii', 'remake_nup', 'bind', 'twitch_channel', 'twitch_client_id')
 LOCAL_NAMES = ('127.0.0.1', 'localhost')
 
 
@@ -280,9 +280,10 @@ class Bridge:
         bind = config['bind']
         svc = build_services(config['retroarch'], config['azahar'], bind, config['sail_port'], config['pj64_port'],
                              bridge.clean_channel(config['twitch_channel']), config['twitch_client_id'], config_dir,
-                             self.state, twitch_factory)
+                             self.state, twitch_factory, lichii=config['lichii'], remake_nup=config['remake_nup'])
         self.services = svc
         self.ra, self.azahar, self.sail, self.pj64, self.core, self.twitch = svc.ra, svc.azahar, svc.sail, svc.pj64, svc.core, svc.twitch
+        self.lichii = svc.lichii
         for line in svc.warnings:
             self.log.add(line)
             print(line, file=sys.stderr)
@@ -333,6 +334,7 @@ class Bridge:
             chat = self.twitch.chat.status()
             for name, up in (('Ship of Harkinian', self.sail and self.sail.connected()),
                              ('Project64', self.pj64 and self.pj64.connected()),
+                             ('Lichii', self.lichii and self.lichii.connected()),
                              ('Twitch chat', chat['connected'])):
                 if up is None:
                     continue
@@ -370,6 +372,8 @@ class Bridge:
         self._close_outputs()
 
     def _close_outputs(self):
+        if self.lichii:
+            self.lichii.close()      # writes the game's own textures back
         for out in (self.sail, self.pj64):
             self._close_socket_server(out)
 

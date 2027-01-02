@@ -1,8 +1,33 @@
 import unittest
 
-from bridge.colors import TUNICS, ColorError, color_request, normalize_hex, parse_body, tunics_for
+from bridge.colors import (TUNICS, ColorError, color_request, merge_parts, normalize_hex, parse_body, parse_parts,
+                           tunics_for)
 
 NAMES = {'blue': '0000ff'}
+
+
+class PartTests(unittest.TestCase):
+    def test_parts_of_each_tunic(self):
+        self.assertEqual(parse_parts({'kokiri': {'vest': '#C81E1E', 'trim': 'ffd700'}, 'goron': {'belt': '#000000'},
+                                      'zora': {'hem ornaments': '#ffffff'}}),
+                         {'kokiri': {'vest': 'C81E1E', 'trim': 'ffd700'}, 'goron': {'belt': '000000'},
+                          'zora': {'hem ornaments': 'ffffff'}})
+        # the Goron and Zora sleeves, skirt and cap are their own parts
+        self.assertEqual(parse_parts({'goron': {'sleeves': '#ffffff'}}), {'goron': {'sleeves': 'ffffff'}})
+
+    def test_refusals_name_the_reason(self):
+        for body, text in (({'kokiri': {'skirt': '#ffffff'}}, 'share one weave'),
+                           ({'goron': {'trim': '#ffffff'}}, 'unknown part of the goron tunic'),
+                           ({'zora': {'vest': '#fff'}}, 'bad color'), ({'kokiri': 'ffffff'}, 'tunic: '),
+                           (None, 'must be an object')):
+            with self.subTest(body=body), self.assertRaisesRegex(ColorError, text):
+                parse_parts(body)
+
+    def test_merge(self):
+        self.assertEqual(merge_parts('111111', {'vest': '222222'}, '333333'), ('333333', {}))
+        self.assertEqual(merge_parts('111111', {'vest': '222222'}, None, {'belt': '444444'}),
+                         ('111111', {'belt': '444444'}))
+        self.assertEqual(merge_parts(None, {}, '333333', {'vest': '222222'}), ('333333', {'vest': '222222'}))
 
 
 class ColorTests(unittest.TestCase):

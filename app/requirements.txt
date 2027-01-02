@@ -1,3 +1,4 @@
 pystray==0.19.5
 Pillow==13.0.0
 pyinstaller==6.22.3     # to build the executable (app/bridge_app.spec)
+backports.zstd==1.9.0 ; python_version >= "3.10" and python_version < "3.14"   # zstd for bridge/remake_pkg.py (stdlib from 3.14)

@@ -161,7 +161,8 @@ class TwitchService:
         reachable = {'soh': lambda: bool(core.sail and core.sail.connected()),
                      'retroarch': lambda: core.ra.status() is not None and core.ra.game_status().state == 'ready',
                      'azahar': lambda: bool(core.azahar) and core.azahar.game_status()['state'] in ('ready', 'waiting'),
-                     'pj64': lambda: bool(core.pj64 and core.pj64.connected())}
+                     'pj64': lambda: bool(core.pj64 and core.pj64.connected()),
+                     'lichii': lambda: bool(core.lichii and core.lichii.connected())}
         last = core.state.snapshot()['target']
         for target in sorted(reachable, key=lambda t: t != last):   # stable: soh first when there is no last
             if reachable[target]():
@@ -248,7 +249,7 @@ class TwitchService:
         """Writes an accepted command to the game."""
         if action.kind == 'set':
             self.core.apply(action.colors, target)
-        elif target in ('soh', 'azahar', 'pj64'):
+        elif target in ('soh', 'azahar', 'pj64', 'lichii'):
             self.core.restore(target)
         else:
             self.core.apply(dict(VANILLA), target)

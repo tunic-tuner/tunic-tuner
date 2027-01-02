@@ -1,6 +1,10 @@
 """The HTTP API the picker page talks to (CORS only for pages from localhost / 127.0.0.1, the hosted picker and configured extra origins).
 
-  GET  /status, GET /state, POST /colors?target=retroarch|soh|azahar|pj64, POST /restore?target=soh|azahar|pj64
+  GET  /status, GET /state, POST /colors?target=retroarch|soh|azahar|pj64|lichii, POST /restore?target=soh|azahar|pj64|lichii
+  (target=lichii, on when a Remake package is set, recolors the Kokiri, Goron and Zora tunics; it answers 501 for an unsupported
+   game or build. /status: lichii (connected) and lichii_game: {state: ready|waiting|unsupported, message}.
+   The body may also hold "parts": {tunic: {part: "#rrggbb"}} to color parts of a tunic on their own (docs/Lichii.md);
+   an unknown part is a 400 naming the tunic's parts. Other targets refuse "parts")
   (target=azahar answers 501 when Azahar runs a game other than Ocarina of Time 3D, Europe or USA;
    target=retroarch answers 501, writing nothing, unless it runs a known Ocarina of Time build: n64_versions.py.
    /status tells which, in retroarch_game: {state: ready|unsupported|waiting|no_answer, version, message})
@@ -17,7 +21,7 @@ from http.server import BaseHTTPRequestHandler
 from urllib.parse import urlparse, parse_qs
 
 from .chat_rules import ConfigError
-from .colors import parse_body
+from .colors import ColorError, parse_body, parse_parts
 from .core import Core
 from .oot3d import NotSupported
 from .twitch_auth import AuthError
@@ -74,7 +78,7 @@ TWITCH_POSTS = ('/twitch/login', '/twitch/logout', '/twitch/connect', '/twitch/d
 
 
 def make_handler(ra, sail=None, core=None, twitch=None, azahar=None, pj64=None, extra_origins=(), audit=None,
-                 live_origins=None):
+                 live_origins=None, lichii=None):
     """The page's HTTP API. Pass `core` to share one state with other color sources (chat, the app).
     `twitch` (a TwitchService) adds the /twitch/* and /chat/* routes.
     `audit(line)` gets one line per sensitive change (default: print it). Never a token.
@@ -82,8 +86,8 @@ def make_handler(ra, sail=None, core=None, twitch=None, azahar=None, pj64=None, 
     (the app's saved Picker address; read on every request, so a change applies at once); exact match, never a wildcard."""
     allowed = {HOSTED_ORIGIN} | {clean_origin(o) for o in extra_origins}
     audit = audit or _print_audit
-    core = core or Core(ra, sail, azahar=azahar, pj64=pj64)
-    ra, sail, azahar, pj64 = core.ra, core.sail, core.azahar, core.pj64
+    core = core or Core(ra, sail, azahar=azahar, pj64=pj64, lichii=lichii)
+    ra, sail, azahar, pj64, lichii = core.ra, core.sail, core.azahar, core.pj64, core.lichii
 
     class H(BaseHTTPRequestHandler):
         server_version = 'TunicBridge'
@@ -232,7 +236,9 @@ def make_handler(ra, sail=None, core=None, twitch=None, azahar=None, pj64=None, 
                                                          'version': game.build and game.build.id},
                              'soh': bool(sail and sail.connected()), 'sail': sail is not None,
                              'azahar': running, 'azahar_game': azahar.game_status() if running else None,
-                             'pj64': bool(pj64 and pj64.connected())})
+                             'pj64': bool(pj64 and pj64.connected()),
+                             'lichii': bool(lichii and lichii.connected()),
+                             'lichii_game': lichii.status() if lichii else None})
 
         def do_POST(self):
             if not self._host_ok():
@@ -254,7 +260,7 @@ def make_handler(ra, sail=None, core=None, twitch=None, azahar=None, pj64=None, 
                 return self._send(403, {'error': 'origin not allowed'})
             if u.path == '/restore':
                 if target == 'retroarch':
-                    return self._send(400, {'error': 'restore is for target=soh, azahar or pj64'})
+                    return self._send(400, {'error': 'restore is for target=soh, azahar, pj64 or lichii'})
                 try:
                     core.restore(target)
                 except NotSupported as e:
@@ -263,12 +269,24 @@ def make_handler(ra, sail=None, core=None, twitch=None, azahar=None, pj64=None, 
             try:
                 n = int(self.headers.get('Content-Length', '0'))
                 data = json.loads(self.rfile.read(min(n, 4096)))
+                given = data.pop('parts', None) if isinstance(data, dict) else None
                 colors = parse_body(data)
             except ValueError:   # ColorError, bad JSON, bad Content-Length
                 return self._send(400, {'error': 'expected {"kokiri":"#rrggbb", ...}'})
+            parts = None
+            if given is not None:
+                if target != 'lichii':
+                    return self._send(400, {'error': '"parts" is for target=lichii (the Remake) only'})
+                try:
+                    parts = parse_parts(given)
+                except ColorError as e:
+                    return self._send(400, {'error': str(e)})
             try:
-                core.apply(colors, target)
+                core.apply(colors, target, parts)
             except NotSupported as e:
                 return self._send(501, {'error': str(e)})
-            self._send(200, {'ok': True, 'written': {k: '#' + v for k, v in colors.items()}})
+            reply = {'ok': True, 'written': {k: '#' + v for k, v in colors.items()}}
+            if parts is not None:
+                reply['parts'] = {t: {k: '#' + v for k, v in p.items()} for t, p in parts.items()}
+            self._send(200, reply)
     return H

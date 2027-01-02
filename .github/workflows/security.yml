@@ -61,7 +61,7 @@ jobs:
           severity: HIGH,CRITICAL
           exit-code: '1'
           skip-dirs: vendor
-          skip-files: app3d.js
+          skip-files: app3d.js,armor_remake.js
 
       # The image is scanned on the weekly schedule and when the Dockerfile or docker/** change
       - name: Decide whether to scan the image

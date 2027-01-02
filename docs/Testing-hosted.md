@@ -3,7 +3,7 @@
 The picker can be published as a static site on GitHub Pages (`https://tunic-tuner.github.io/tunic-tuner/`). Its Live panel then calls the [Tunic Bridge app](Live-update.md) on `http://127.0.0.1:8814` on the same computer. This page shows how to build that site, and how to test it locally **without publishing**.
 
 ## Build and publish
-- `python tools/build_pages.py` builds the site into `_site/` (only `index.html`, the JS files and `vendor/`; the models are embedded in `app3d.js`). It prints file sizes and fails on a remote (CDN) URL, a missing file, or a file over 20 MiB / site over 40 MiB.
+- `python tools/build_pages.py` builds the site into `_site/` (only `index.html`, the JS files and `vendor/`; the models are embedded in `app3d.js` and `armor_remake.js`). It prints file sizes and fails on a remote (CDN) URL, a missing file, or a file over 20 MiB / site over 40 MiB.
 - The `pages` workflow ([`.github/workflows/pages.yml`](../.github/workflows/pages.yml)) runs that build on pull requests. A merge (push) to `main` that touches the site (the page files, `vendor/`, the build script or its test, or the workflow itself) runs the same build and test again and then publishes the site; nothing else deploys, and no pull request or other branch ever does. **Actions → pages → Run workflow** on `main` re-publishes by hand. (One-time: Settings → Pages → Source: GitHub Actions.) There is no manual publish step after the merge: the last check happens in the pull request, through the automated checks and the manual [checklist](#test-checklist-maintainer) below, tested with the local https setup before merging.
 
 ## Automated browser test
