@@ -1,4 +1,5 @@
-import json, sys, tempfile, unittest
+import json
+import os, sys, tempfile, unittest
 from pathlib import Path
 
 import bridge
@@ -16,6 +17,7 @@ class SettingsTests(unittest.TestCase):
                                              'sail_port': bridge.outputs.SAIL_PORT, 'retroarch': '127.0.0.1:55355',
                                              'azahar': '127.0.0.1:%d' % bridge.outputs.AZAHAR_PORT, 'start_with_os': False,
                                              'pj64_port': bridge.PJ64_PORT, 'bind': '127.0.0.1',
+                                             'lichii': '127.0.0.1:%d' % bridge.LICHII_PORT, 'remake_nup': '',
                                              'twitch_connect_on_start': False, 'twitch_channel': '',
                                              'twitch_client_id': bridge.twitch_auth.CLIENT_ID,
                                              'picker_url': 'https://tunic-tuner.github.io/tunic-tuner/index.html?mode=3d'})
@@ -26,6 +28,7 @@ class SettingsTests(unittest.TestCase):
     def test_save_load(self):
         want = {'game_target': 'soh', 'http_port': 9000, 'sail_port': 0, 'retroarch': '10.0.0.2:1234',
                 'azahar': '10.0.0.3:45987', 'start_with_os': True, 'pj64_port': 0, 'bind': '0.0.0.0',
+                'lichii': '10.0.0.4:0', 'remake_nup': os.path.abspath('gone.nup'),
                 'twitch_connect_on_start': True, 'twitch_channel': 'somebody', 'twitch_client_id': 'abcDEF0123456789',
                 'picker_url': 'https://me.example:8443/tunic/index.html?mode=3d'}
         settings.save(want, self.path)

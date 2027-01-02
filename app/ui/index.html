@@ -29,6 +29,7 @@
       <button type="button" class="modebtn" data-target="retroarch" disabled>RetroArch</button>
       <button type="button" class="modebtn" data-target="pj64" disabled>Project64</button>
       <button type="button" class="modebtn" data-target="azahar" disabled>Azahar</button>
+      <button type="button" class="modebtn" data-target="lichii" disabled>Lichii</button>
     </div>
     <p class="error" id="targetError" role="alert"></p>
     <div class="status" id="game" role="status">
@@ -55,6 +56,12 @@
       <label for="pj64_port">Project64 port <span>(Project64 4.x script; 0 = off)</span></label>
       <input id="pj64_port" inputmode="numeric" autocomplete="off" spellcheck="false" aria-describedby="pj64_portError">
       <p class="error" id="pj64_portError"></p>
+      <label for="remake_nup">OoT Remake package <span>(full path of your own .nup; turns Lichii on)</span></label>
+      <input id="remake_nup" autocomplete="off" spellcheck="false" aria-describedby="remake_nupError">
+      <p class="error" id="remake_nupError"></p>
+      <label for="lichii">Lichii address <span>(GDB stub, host:port; port 0 = off. Lichii's stub has no password and listens on your whole network: use a network you trust)</span></label>
+      <input id="lichii" autocomplete="off" spellcheck="false" aria-describedby="lichiiError">
+      <p class="error" id="lichiiError"></p>
       <label for="bind">Bind address <span>(who can reach the bridge; 127.0.0.1 = only this computer)</span></label>
       <input id="bind" autocomplete="off" spellcheck="false" aria-describedby="bindError bindWarning">
       <p class="error" id="bindError"></p>

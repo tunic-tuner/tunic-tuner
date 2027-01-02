@@ -16,6 +16,13 @@ for (const bad of ['', 'host', ':5', 'host:', 'host:0', 'host:65536', 'a:b:1', '
   assert.ok(U.validateForm({ sail_port: '1', retroarch: A, azahar: bad }).errors.azahar, 'azahar ' + bad);
 }
 
+const lichiiForm = Object.assign({ sail_port: '1', retroarch: 'a:1', azahar: A }, { lichii: ' 127.0.0.1:0 ', remake_nup: '"C:\\Games\\a b.nup"' });
+assert.deepStrictEqual(U.validateForm(lichiiForm).errors, {});
+assert.strictEqual(U.validateForm(lichiiForm).values.remake_nup, 'C:\\Games\\a b.nup');
+assert.ok(U.validateForm(Object.assign({}, lichiiForm, { lichii: 'x' })).errors.lichii);
+assert.ok(U.validateForm(Object.assign({}, lichiiForm, { remake_nup: 'a.nup' })).errors.remake_nup);
+assert.strictEqual(U.validateForm(Object.assign({}, lichiiForm, { remake_nup: '' })).values.remake_nup, '');
+
 // game status per target
 const s = (o) => Object.assign({ bridge: true, retroarch: false, info: null, soh: false, sail: true }, o);
 const level = (t, st) => U.gameStatus(t, st).level;
@@ -35,6 +42,11 @@ assert.strictEqual(U.gameStatus('pj64', s({}), 0).text, 'Project64 is off');
 assert.strictEqual(U.gameStatus('pj64', s({ pj64: true }), 0).level, 'bad');
 assert.strictEqual(U.gameStatus('pj64', s({}), 5000).text, 'Project64 not found');
 assert.ok(require('fs').readFileSync(__dirname + '/index.html', 'utf8').includes('data-target="pj64"'));
+assert.ok(require('fs').readFileSync(__dirname + '/index.html', 'utf8').includes('data-target="lichii"'));
+assert.strictEqual(U.gameStatus('lichii', s({ lichii_game: null })).text, 'Lichii is off');
+assert.strictEqual(level('lichii', s({ lichii_game: { state: 'waiting', message: 'm' } })), 'wait');
+assert.strictEqual(level('lichii', s({ lichii_game: { state: 'unsupported', message: 'm' } })), 'bad');
+assert.strictEqual(level('lichii', s({ lichii_game: { state: 'ready', message: 'm' } })), 'ok');
 
 // RetroArch: the detected build, or why nothing is written
 const ra = (game) => U.gameStatus('retroarch', s({ retroarch: true, info: 'GET_STATUS PLAYING x', retroarch_game: game }));
