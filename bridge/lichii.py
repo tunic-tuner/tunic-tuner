@@ -312,7 +312,7 @@ class Lichii:
                             self.gdb.write_memory(address, copies[address])
         if color is not None:
             found = sum(map(len, self.copies.values()))
-            self._set_state('ready', ('Lichii connected, %d tunic textures colored. ' % found if found else
+            self._set_state('ready', ('Lichii connected, %d texture copies colored. ' % found if found else
                                       "Lichii connected, but Link's tunic textures are not in memory yet. ") + WARNING)
         else:
             self._set_state('ready', 'Lichii connected. %s' % WARNING)

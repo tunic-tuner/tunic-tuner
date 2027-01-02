@@ -24,13 +24,9 @@ main{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px;max-wid
 h2,h3{font-family:Georgia,serif;color:var(--gold);font-size:13px;letter-spacing:.28em;text-transform:uppercase;margin:0 0 14px;font-weight:600}
 h2 span{color:var(--muted);letter-spacing:.18em}
 h3{margin:18px 0 8px}
-.seg{display:flex}
+.seg{display:flex;flex-wrap:wrap;gap:6px}
 .modebtn,.act{background:var(--field);border:1px solid var(--line);color:var(--ink);font:inherit;font-size:13px;cursor:pointer;min-height:40px;padding:8px 14px}
-.modebtn{flex:1}
-@media (max-width:420px){.modebtn{min-width:0;padding:8px 6px}}
-.modebtn:first-child{border-radius:10px 0 0 10px}
-.modebtn:last-child{border-radius:0 10px 10px 0}
-.modebtn+.modebtn{border-left-width:0}
+.modebtn{flex:1 1 auto;border-radius:10px}
 .modebtn.on{background:var(--gold);border-color:var(--gold);color:#1b1508;font-weight:600}
 .act{border-radius:10px;background:var(--gold);border-color:var(--gold);color:#1b1508;font-weight:600;min-width:90px}
 button:disabled{opacity:.55;cursor:default}
