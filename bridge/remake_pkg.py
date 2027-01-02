@@ -11,7 +11,7 @@ zstd is `compression.zstd` on Python 3.14+ and the `backports.zstd` package befo
 import struct
 from collections import namedtuple
 
-__all__ = ['RemakePackageError', 'NupPackage', 'Mip', 'Texture', 'TunicTexture', 'TUNIC_TEXTURES', 'SIGNATURE_SIZE',
+__all__ = ['RemakePackageError', 'NupPackage', 'Mip', 'Texture', 'TunicTexture', 'TUNIC_TEXTURES', 'PARTS', 'SIGNATURE_SIZE',
            'parse_bntx', 'read_tunic_textures', 'texture_path']
 
 ZSTD_MAGIC = b'\x28\xb5\x2f\xfd'
@@ -45,47 +45,54 @@ class Texture(namedtuple('Texture', 'format block_width block_height block_bytes
 
 # colored: the texture is painted in the tunic's own color (the rest of an armor's textures are leather, linen or
 # ornaments of other colors, listed so a recolor can decide about them)
-TunicTexture = namedtuple('TunicTexture', 'name materials colored')
+# parts: what the texture paints, as seen in the running game (docs/Lichii.md, "Outfit parts"); empty where it was
+# not seen to change anything
+TunicTexture = namedtuple('TunicTexture', 'name materials colored parts')
+
+PARTS = ('vest', 'sleeves', 'skirt', 'cap', 'cap band', 'trim', 'belt', 'strap', 'pouch', 'undershirt', 'leggings',
+         'buckle', 'earring', 'hem ornaments')
 
 
-def _t(name, *materials, colored=True):
-    return TunicTexture(name, materials, colored)
+def _t(name, *materials, colored=True, parts=()):
+    return TunicTexture(name, materials, colored, parts)
 
 
 # The albedo textures of the materials that carry each tunic, from the materials of Player_Child, Player_Adult,
 # Armor_Adult_Goron and Armor_Adult_Zora in the package. Goron and Zora tunics are armor models and adult only.
 TUNIC_TEXTURES = {
     ('kokiri', 'child'): (
-        _t('Angin_Tile_A_Alb', 'Mt_Cloth'),
+        _t('Angin_Tile_A_Alb', 'Mt_Cloth', parts=('sleeves', 'skirt', 'cap')),
         _t('Angin_Tile_A_Dark_Alb', 'Mt_Cloth_Pants'),
-        _t('Mt_Vest_Player_Child_Alb', 'Mt_Vest', 'Mt_Band'),
-        _t('Mt_Cloth_Parts_Player_Child_Alb', 'Mt_Cloth_Parts', 'Mt_Cloth_Parts_AlphaMask'),
+        _t('Mt_Vest_Player_Child_Alb', 'Mt_Vest', 'Mt_Band', parts=('vest', 'cap band')),
+        _t('Mt_Cloth_Parts_Player_Child_Alb', 'Mt_Cloth_Parts', 'Mt_Cloth_Parts_AlphaMask', parts=('trim',)),
         _t('Mt_PantsParts_Player_Child_Alb', 'Mt_PantsParts'),
     ),
     ('kokiri', 'adult'): (
-        _t('Mt_Vest_Player_Adult_Alb', 'Mt_Vest'),
-        _t('Angin_Tile_A_Alb', 'Mt_Angin'),
-        _t('Mt_Angin_Acs_Player_Adult_Alb', 'Mt_Angin_Acs', 'Mt_Angin_Acs_AlphaMask'),
+        _t('Mt_Vest_Player_Adult_Alb', 'Mt_Vest', parts=('vest',)),
+        _t('Angin_Tile_A_Alb', 'Mt_Angin', parts=('sleeves', 'skirt', 'cap')),
+        _t('Mt_Angin_Acs_Player_Adult_Alb', 'Mt_Angin_Acs', 'Mt_Angin_Acs_AlphaMask', parts=('trim',)),
     ),
     # The armor textures. `colored` ones are what a recolor rewrites (red for Goron, blue for Zora); the rest
     # are undershirt, leather, metal and ornaments, which keep their colors like Link's belts and undershirt do.
     ('goron', 'adult'): (
         # red cloth panels with a tan flame-edged trim (the trim stays); then the over-tunic, whose gray
         # stone plates stay. Written together, these turned the vest, over-tunic, skirt and hood.
-        _t('Mt_Angin_Armor_Adult_Goron_Alb', 'Mt_Leather'),
-        _t('Mt_Vest_Armor_Adult_Goron_Alb', 'Mt_Vest'),
-        _t('Mt_Inner_Armor_Adult_Goron_Alb', 'Mt_Inner', colored=False),
-        _t('Mt_Leater_Upper_Armor_Adult_Goron_Alb', 'Mt_Leater_Upper', 'Mt_Leather_Upper_Metal', colored=False),
-        _t('Mt_HoodAcs_Armor_Adult_Goron_Alb', 'Mt_HoodAcs', colored=False),
+        _t('Mt_Angin_Armor_Adult_Goron_Alb', 'Mt_Leather', parts=('sleeves', 'skirt', 'cap')),
+        _t('Mt_Vest_Armor_Adult_Goron_Alb', 'Mt_Vest', parts=('vest',)),
+        _t('Mt_Inner_Armor_Adult_Goron_Alb', 'Mt_Inner', colored=False, parts=('undershirt', 'leggings')),
+        _t('Mt_Leater_Upper_Armor_Adult_Goron_Alb', 'Mt_Leater_Upper', 'Mt_Leather_Upper_Metal', colored=False,
+           parts=('belt', 'strap', 'pouch')),
+        _t('Mt_HoodAcs_Armor_Adult_Goron_Alb', 'Mt_HoodAcs', colored=False, parts=('earring', 'buckle')),
     ),
     ('zora', 'adult'): (
-        # blue scaled cloth, the carved over-tunic and its trim (not seen in memory yet: named by material)
-        _t('Mt_Angin_Armor_Adult_Zora_Alb', 'Mt_Angin'),
-        _t('Mt_Vest_Armor_Adult_Zora_Alb', 'Mt_Vest'),
-        _t('Mt_Angin_Acs_Armor_Adult_Zora_Alb', 'Mt_Angin_Acs'),
+        # blue scaled cloth, the carved over-tunic and its trim
+        _t('Mt_Angin_Armor_Adult_Zora_Alb', 'Mt_Angin', parts=('sleeves', 'skirt', 'cap')),
+        _t('Mt_Vest_Armor_Adult_Zora_Alb', 'Mt_Vest', parts=('vest',)),
+        _t('Mt_Angin_Acs_Armor_Adult_Zora_Alb', 'Mt_Angin_Acs', parts=('trim',)),
         _t('Mt_Inner_Armor_Adult_Zora_Alb', 'Mt_Inner', colored=False),
-        _t('Mt_Leater_Upper_Armor_Adult_Zora_Alb', 'Mt_Leater_Upper', 'Mt_Leather_Upper_Metal', colored=False),
-        _t('Mt_Parts_Armor_Adult_Zora_Alb', 'Mt_Parts', colored=False),
+        _t('Mt_Leater_Upper_Armor_Adult_Zora_Alb', 'Mt_Leater_Upper', 'Mt_Leather_Upper_Metal', colored=False,
+           parts=('belt', 'strap', 'pouch')),
+        _t('Mt_Parts_Armor_Adult_Zora_Alb', 'Mt_Parts', colored=False, parts=('hem ornaments',)),
     ),
 }
 

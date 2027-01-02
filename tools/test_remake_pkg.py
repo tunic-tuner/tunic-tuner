@@ -240,5 +240,22 @@ class RealPackageTests(unittest.TestCase):
                 hashlib.sha256(t.data).hexdigest()[:12]))
 
 
+class OutfitParts(unittest.TestCase):
+    # not seen to change anything in the running game (docs/Lichii.md)
+    UNSEEN = {'Angin_Tile_A_Dark_Alb', 'Mt_PantsParts_Player_Child_Alb', 'Mt_Inner_Armor_Adult_Zora_Alb'}
+
+    def test_parts_are_known_names_and_only_the_unseen_have_none(self):
+        for key, rows in pkg.TUNIC_TEXTURES.items():
+            for row in rows:
+                self.assertEqual(set(row.parts) - set(pkg.PARTS), set(), row.name)
+                self.assertEqual(len(row.parts), len(set(row.parts)), row.name)
+                self.assertEqual(not row.parts, row.name in self.UNSEEN, '%s %s' % (key, row.name))
+
+    def test_every_tunic_has_a_vest_and_sleeves(self):
+        for key, rows in pkg.TUNIC_TEXTURES.items():
+            parts = {p for row in rows for p in row.parts}
+            self.assertTrue({'vest', 'sleeves', 'skirt', 'cap'} <= parts, key)
+
+
 if __name__ == '__main__':
     unittest.main()

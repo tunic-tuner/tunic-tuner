@@ -16,7 +16,7 @@ from collections import namedtuple
 
 from . import gdb_remote, remake_pkg
 
-__all__ = ['ALIGNMENT', 'PIECE', 'CONFIRM_CHUNK', 'Region', 'ScanResult', 'Partial', 'parse_mappings',
+__all__ = ['ALIGNMENT', 'PIECE', 'FLAT_STRIDE', 'NEAR', 'CONFIRM_CHUNK', 'Region', 'ScanResult', 'Partial', 'parse_mappings',
            'scan_ranges', 'stride_for', 'locate', 'is_current']
 
 CONFIRM_CHUNK = 1 << 16      # bytes per `m` packet for a whole-texture compare: the fastest measured live
@@ -25,6 +25,8 @@ PIECE = 64                   # bytes per sample
 _MIN_VARIETY = 8             # distinct byte values a piece needs to be looked for: flat blocks match anywhere
 _MAX_REPEATS = 4             # a piece found in more places than this within one set says nothing
 _BATCH = 4096                # samples between progress reports
+FLAT_STRIDE = 0x10000        # a texture needing a finer step than this is looked for near the others instead
+NEAR = 32 << 20              # how far from another copy: the child's set was within 9 MB of each other
 
 Region = namedtuple('Region', 'start end perm state')        # end is one past the last byte
 # a sampled piece that matched but whose whole texture does not; `same` is the share of 16-byte blocks that match
@@ -109,16 +111,68 @@ def _read(gdb, address, size, chunk=None):
         return None
 
 
-def locate(gdb, textures, ranges=None, stride=None, progress=None):
+def _windows(ranges, near):
+    """The parts of `ranges` within NEAR of one of the addresses, overlaps merged."""
+    out = []
+    for at in sorted(near):
+        for start, end in ranges:
+            lo, hi = max(start, at - NEAR), min(end, at + NEAR)
+            if lo >= hi:
+                continue
+            lo -= lo % ALIGNMENT
+            for w in out:
+                if lo <= w[1] and hi >= w[0]:
+                    w[0], w[1] = min(w[0], lo), max(w[1], hi)
+                    break
+            else:
+                out.append([lo, hi])
+    return [(s, e) for s, e in out]
+
+
+def _merged(a, b, ranges):
+    copies = dict(a.copies)
+    for name, addresses in b.copies.items():
+        copies[name] = sorted(set(copies.get(name, []) + addresses))
+    return ScanResult(copies, a.partials + b.partials, a.seconds + b.seconds, a.stride, a.samples + b.samples,
+                      a.bytes_read + b.bytes_read, a.confirm_bytes + b.confirm_bytes, ranges, a.unmapped + b.unmapped)
+
+
+def _locate_flat_last(gdb, datas, flat, ranges, progress, near):
+    """The textures that sample widely first, then the flat ones only near a copy (`near`, or those just
+    found), which is hundreds of times less memory. A flat one not found there is searched for everywhere."""
+    rest = {n: d for n, d in datas.items() if n not in flat}
+    result = ScanResult({}, [], 0.0, 0, 0, 0, 0, ranges, 0)
+    if rest:
+        result = locate(gdb, rest, ranges=ranges, progress=progress)
+    near = list(near or ()) or [a for addresses in result.copies.values() for a in addresses]
+    missing = {n: datas[n] for n in flat}
+    if near:
+        found = locate(gdb, missing, ranges=_windows(ranges, near), progress=progress)
+        result = _merged(result, found, ranges) if rest else found._replace(ranges=ranges)
+        missing = {n: d for n, d in missing.items() if not found.copies[n]}
+    if missing:
+        full = locate(gdb, missing, ranges=ranges, progress=progress)
+        result = _merged(result, full, ranges) if result.samples else full
+    return result
+
+
+def locate(gdb, textures, ranges=None, stride=None, progress=None, near=None):
     """Every in-memory copy of each texture. Nothing is written.
 
     textures: {name: Texture or its bytes}. ranges: [(start, end)], default what `get mappings` suggests.
     stride: bytes between samples, default `stride_for` the textures. progress(done, total) counts samples.
+    With neither given, textures too flat to sample widely (FLAT_STRIDE) are looked for near copies of the
+    others (or near the `near` addresses) first, and everywhere only if that finds nothing.
     """
     began = time.monotonic()
     datas = {name: getattr(t, 'data', t) for name, t in textures.items()}
     if ranges is None:
         ranges = scan_ranges(parse_mappings(gdb.monitor('get mappings')), gdb.info())
+        if stride is None:
+            flat = {n for n, d in datas.items() if stride_for([d]) < FLAT_STRIDE}
+            if flat and (near or len(flat) < len(datas)):
+                result = _locate_flat_last(gdb, datas, flat, ranges, progress, near)
+                return result._replace(seconds=time.monotonic() - began)
     stride = stride or stride_for(datas.values())
     index = {}
     for name, data in datas.items():

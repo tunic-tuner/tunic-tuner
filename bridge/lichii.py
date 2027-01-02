@@ -254,13 +254,14 @@ class Lichii:
             self.narrow_tried = False
         if any(self.copies.get(n) for n in _CHILD_ONLY) and not self.copies.get(_NARROW) and not self.narrow_tried:
             self.narrow_tried = True      # a slow search: again only after a copy has gone
-            new = self._locate({_NARROW: self.textures[_NARROW]}) or new
+            near = [a for n in _CHILD_ONLY for a in self.copies.get(n, {})]
+            new = self._locate({_NARROW: self.textures[_NARROW]}, near) or new
         self.scanned = time.monotonic()
         self.stale = False
         return new
 
-    def _locate(self, textures):
-        result = remake_locate.locate(self.gdb, textures)
+    def _locate(self, textures, near=None):
+        result = remake_locate.locate(self.gdb, textures, near=near)
         new = False
         for name, addresses in result.copies.items():
             held = self.copies.setdefault(name, {})

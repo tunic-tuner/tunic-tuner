@@ -160,6 +160,22 @@ class Locate(unittest.TestCase):
         self.assertEqual(r.copies, {'tex': [HEAP + 0x200]})
         self.assertEqual(seen, [(32, 32)])
 
+    def test_a_flat_texture_is_looked_for_near_the_others(self):
+        flat = noise(0x400, 7) + bytes(0x1c00)                      # samples only every 0x2000
+        with mock.patch.object(loc, 'FLAT_STRIDE', 0x2400), mock.patch.object(loc, 'NEAR', 0x8000):
+            self.stub.put(HEAP + 0x200, TEX)
+            self.stub.put(HEAP + 0x4000, flat)
+            r = self.find({'tex': TEX, 'flat': flat})
+            self.assertEqual(r.copies, {'tex': [HEAP + 0x200], 'flat': [HEAP + 0x4000]})
+            self.assertEqual(r.stride, loc.stride_for([TEX]))
+            self.stub.put(HEAP + 0x4000, bytes(len(flat)))
+            self.stub.put(HEAP + 0x44000, flat)                     # not near: searched everywhere
+            self.assertEqual(self.find({'tex': TEX, 'flat': flat}).copies['flat'], [HEAP + 0x44000])
+            self.stub.log.clear()                                   # given an address: only there
+            r = self.find({'flat': flat}, near=[HEAP + 0x42000])
+            self.assertEqual(r.copies, {'flat': [HEAP + 0x44000]})
+            self.assertTrue(all(a >= HEAP + 0x3a000 for a, _ in self.reads()))
+
     def test_writes_nothing(self):
         self.stub.put(HEAP, TEX); self.find()
         self.assertFalse([p for p in self.stub.log if p[:1] == b'M'])
