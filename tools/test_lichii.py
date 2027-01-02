@@ -1,16 +1,21 @@
 """python3 -m unittest tools.test_lichii: the Lichii output against a fake stub holding a made-up memory map and
 a made-up package (no game data, no emulator)."""
+import json
 import os
 import struct
 import tempfile
 import threading
 import time
 import unittest
+import urllib.error
+import urllib.request
+from http.server import ThreadingHTTPServer
 from unittest import mock
 
 from bridge import Core, Lichii, NotSupported, RetroArch, State, make_handler
 from bridge import gdb_remote as g
 from bridge import lichii as li
+from bridge import remake_parts
 from bridge import remake_pkg as pkg
 from bridge import remake_recolor as rr
 from bridge.services import build_services
@@ -49,11 +54,17 @@ TEXTURES = {name: green_bc1(i + 10) if TUNIC_OF[name] == 'kokiri' else tinted_bc
             for i, name in enumerate(NAMES)}
 ADULT = [t.name for t in pkg.TUNIC_TEXTURES[('kokiri', 'adult')]]
 CHILD = [t.name for t in pkg.TUNIC_TEXTURES[('kokiri', 'child')]]
-GORON = [n for n in NAMES if TUNIC_OF[n] == 'goron']
-ZORA = [n for n in NAMES if TUNIC_OF[n] == 'zora']
+GORON = [n for n in NAMES if TUNIC_OF[n] == 'goron' and n in li._COLORED]
+ZORA = [n for n in NAMES if TUNIC_OF[n] == 'zora' and n in li._COLORED]
+VEST, TRIM = 'Mt_Vest_Player_Adult_Alb', 'Mt_Angin_Acs_Player_Adult_Alb'
+WEAVE = 'Angin_Tile_A_Alb'
+INNER = 'Mt_Inner_Armor_Adult_Goron_Alb'
+GORON_VEST = 'Mt_Vest_Armor_Adult_Goron_Alb'
 
 
 def recolored(name, color):
+    if name not in li._COLORED:
+        return TEXTURES[name]
     return rr.prepare(TEXTURES[name], 'bc1', TUNIC_OF[name]).recolor(color)
 
 
@@ -335,7 +346,7 @@ class Write(Fixture):
         self.assertTrue(wait_for(out.connected))
         painted = []
         real = out._paint
-        out._paint = lambda wanted: (painted.append(wanted.get('kokiri')), real(wanted))
+        out._paint = lambda wanted: (painted.append(wanted.get('kokiri', (None,))[0]), real(wanted))
         stub.delay = 0.02                      # a slow write, as the real one is
         for i in range(40):
             out.apply({'kokiri': '%02x8020' % (i * 6)})
@@ -415,6 +426,175 @@ class Wiring(Fixture):
         self.assertEqual((s.lichii, s.core.lichii, made), ('out', 'out', [('127.0.0.1', 6543, '/x.nup')]))
         build(remake_nup='/x.nup', lichii='10.0.0.2:7000')
         self.assertEqual(made[-1], ('10.0.0.2', 7000, '/x.nup'))
+
+
+def table(*parts):
+    """A made-up part table for a 64x64 BC1 texture (256 blocks): {part: (first block, blocks)}."""
+    return (64, 64, 4, 4, {name: run for name, run in parts})
+
+
+TABLES = {
+    VEST: table(('vest', (0, 64)), ('cap band', (64, 32))),
+    TRIM: table(('sleeve trim', (8, 24)), ('collar', (4, 1)), ('cap trim', (40, 8)), ('hem fringe', (48, 8))),
+    GORON_VEST: table(('vest', (0, 64)), ('cap band', (64, 32))),
+    INNER: table(('undershirt', (0, 96)), ('leggings', (96, 96))),
+}
+
+
+def blocks(name, data, part):
+    """The blocks of one part of a texture, in the made-up table."""
+    return b''.join(data[at:at + 8] for at in remake_parts.part_offsets(name, TEXTURE_OF[name])[part])
+
+
+TEXTURE_OF = {name: pkg.parse_bntx(pkg_test.make_bntx(data, fmt=0x1a06)) for name, data in TEXTURES.items()}
+
+
+def outside(name, data, part):
+    """The blocks of a texture that the made-up table does not give to `part`."""
+    own = set(remake_parts.part_offsets(name, TEXTURE_OF[name])[part])
+    return b''.join(data[at:at + 8] for at in range(0, len(data), 8) if at not in own)
+
+
+def painted(name, parts, base=None):
+    """What the output should write: `base` (a tunic color or None) with `parts` painted on it."""
+    plan = rr.prepare(TEXTURES[name], 'bc1', TUNIC_OF[name], parts=remake_parts.part_offsets(name, TEXTURE_OF[name]),
+                      colored=name in li._COLORED)
+    return plan.recolor(parts, onto=plan.recolor(base) if base and name in li._COLORED else None)
+
+
+class Parts(Fixture):
+    def setUp(self):
+        tables = mock.patch.dict(remake_parts.REGIONS, TABLES)
+        tables.start()
+        self.addCleanup(tables.stop)       # runs after the output's own close(), which restores
+
+    def shows(self, stub, places, wanted):
+        """Every texture in `places` holds wanted[name], its original where it is not named."""
+        return all(stub.region(a, 2048) == wanted.get(n, TEXTURES[n]) for n, a in places.items())
+
+    def test_only_the_parts_blocks_change(self):
+        stub = self.stub()
+        places = self.load(stub)
+        out = self.output(stub)
+        out.apply({}, {'kokiri': {'vest': 'c81e1e'}})
+        want = {VEST: painted(VEST, {'vest': 'c81e1e'})}
+        self.assertTrue(wait_for(lambda: self.shows(stub, places, want)), out.status())
+        got = stub.region(places[VEST], 2048)
+        self.assertNotEqual(blocks(VEST, got, 'vest'), blocks(VEST, TEXTURES[VEST], 'vest'))
+        self.assertEqual(outside(VEST, got, 'vest'), outside(VEST, TEXTURES[VEST], 'vest'))
+        time.sleep(0.2)
+        self.assertEqual(stub.writes, 1, 'only the vest texture is written')
+        out.restore()
+        self.assertTrue(wait_for(lambda: self.shows(stub, places, {})))
+
+    def test_tunic_color_with_parts_on_top(self):
+        stub = self.stub()
+        places = self.load(stub)
+        out = self.output(stub)
+        out.apply({'kokiri': '2860c8'}, {'kokiri': {'vest': 'c81e1e', 'trim': 'ffd700'}})
+        want = {VEST: painted(VEST, {'vest': 'c81e1e'}, '2860c8'), TRIM: painted(TRIM, {'trim': 'ffd700'}, '2860c8'),
+                WEAVE: recolored(WEAVE, '2860c8')}
+        self.assertTrue(wait_for(lambda: self.shows(stub, places, want)), out.status())
+        self.assertEqual(blocks(VEST, want[VEST], 'cap band'), blocks(VEST, recolored(VEST, '2860c8'), 'cap band'))
+        self.assertNotEqual(blocks(VEST, want[VEST], 'vest'), blocks(VEST, recolored(VEST, '2860c8'), 'vest'))
+        # parts alone keep the tunic color and replace the parts
+        out.apply({}, {'kokiri': {'cap band': 'ffffff'}})
+        want = {VEST: painted(VEST, {'cap band': 'ffffff'}, '2860c8'), TRIM: recolored(TRIM, '2860c8'),
+                WEAVE: recolored(WEAVE, '2860c8')}
+        self.assertTrue(wait_for(lambda: self.shows(stub, places, want)), out.status())
+        # a plain tunic color covers every part again
+        out.apply({'kokiri': '8020c0'})
+        want = {n: recolored(n, '8020c0') for n in ADULT}
+        self.assertTrue(wait_for(lambda: self.shows(stub, places, want)), out.status())
+        out.restore()
+        self.assertTrue(wait_for(lambda: self.shows(stub, places, {})))
+
+    def test_clearing_the_parts_gives_the_game_its_own_colors_back(self):
+        stub = self.stub()
+        places = self.load(stub)
+        out = self.output(stub)
+        out.apply({}, {'kokiri': {'vest': 'c81e1e'}})
+        self.assertTrue(wait_for(lambda: self.shows(stub, places, {VEST: painted(VEST, {'vest': 'c81e1e'})})))
+        out.apply({}, {'kokiri': {}})
+        self.assertTrue(wait_for(lambda: self.shows(stub, places, {})))
+
+    def test_uncolored_textures_are_written_only_for_a_part(self):
+        stub = self.stub()
+        places = self.load(stub, [GORON_VEST, INNER])
+        out = self.output(stub)
+        out.apply({'goron': '2860c8'})
+        self.assertTrue(wait_for(lambda: self.shows(stub, places, {GORON_VEST: recolored(GORON_VEST, '2860c8')})))
+        time.sleep(0.2)
+        self.assertEqual(stub.writes, 1)
+        out.apply({}, {'goron': {'undershirt': 'c81e1e'}})
+        want = {GORON_VEST: recolored(GORON_VEST, '2860c8'), INNER: painted(INNER, {'undershirt': 'c81e1e'})}
+        self.assertTrue(wait_for(lambda: self.shows(stub, places, want)), out.status())
+        self.assertEqual(outside(INNER, want[INNER], 'undershirt'), outside(INNER, TEXTURES[INNER], 'undershirt'))
+        out.apply({'goron': '2860c8'})          # the undershirt goes back to its own linen
+        self.assertTrue(wait_for(lambda: self.shows(stub, places, {GORON_VEST: recolored(GORON_VEST, '2860c8')})))
+
+    def test_a_small_part_reloaded_or_moved_is_painted_again(self):
+        """The collar is one block, between the pieces usually compared."""
+        stub = self.stub()
+        places = self.load(stub)
+        out = self.output(stub, recheck=0.05)
+        want = painted(TRIM, {'collar': 'c81e1e'})
+        changed = [at for at in range(len(want)) if want[at] != TEXTURES[TRIM][at]]
+        self.assertTrue(changed and all(at % li.remake_locate.ALIGNMENT >= li.remake_locate.PIECE for at in changed))
+        out.apply({}, {'kokiri': {'collar': 'c81e1e'}})
+        self.assertTrue(wait_for(lambda: self.shows(stub, places, {TRIM: want})), out.status())
+        stub.put(places[TRIM], TEXTURES[TRIM])          # the game loaded its own again
+        self.assertTrue(wait_for(lambda: self.shows(stub, places, {TRIM: want})), out.status())
+        stub.put(HEAP + 0x10000, want)                  # the game moved it and reused the memory
+        stub.put(places[TRIM], locate_test.noise(2048, 99))
+        self.assertTrue(wait_for(lambda: stub.region(HEAP + 0x10000, 2048) == want))
+        out.restore()
+        self.assertTrue(wait_for(lambda: stub.region(HEAP + 0x10000, 2048) == TEXTURES[TRIM]))
+        self.assertEqual(stub.region(places[TRIM], 2048), locate_test.noise(2048, 99))
+
+    def test_http_api_takes_parts_and_refuses_unknown_ones(self):
+        stub = self.stub()
+        places = self.load(stub)
+        out = self.output(stub)
+        core = Core(RetroArch('127.0.0.1', 1), lichii=out, state=State())
+        srv = ThreadingHTTPServer(('127.0.0.1', 0), make_handler(core.ra, core=core))
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        self.addCleanup(srv.server_close)
+        self.addCleanup(srv.shutdown)
+
+        def post(body, target='lichii'):
+            url = 'http://127.0.0.1:%d/colors?target=%s' % (srv.server_address[1], target)
+            try:
+                with urllib.request.urlopen(url, json.dumps(body).encode(), timeout=5) as r:
+                    return r.status, json.load(r)
+            except urllib.error.HTTPError as e:
+                return e.code, json.load(e)
+
+        code, reply = post({'kokiri': '#2860c8', 'parts': {'kokiri': {'vest': '#C81E1E'}}})
+        self.assertEqual(code, 200, reply)
+        self.assertEqual(reply, {'ok': True, 'written': {'kokiri': '#2860c8'}, 'parts': {'kokiri': {'vest': '#C81E1E'}}})
+        self.assertEqual(core.state.snapshot(), {'target': 'lichii', 'colors': {'kokiri': '2860c8'},
+                                                 'parts': {'kokiri': {'vest': 'c81e1e'}}})
+        want = {VEST: painted(VEST, {'vest': 'c81e1e'}, '2860c8'), TRIM: recolored(TRIM, '2860c8'),
+                WEAVE: recolored(WEAVE, '2860c8')}
+        self.assertTrue(wait_for(lambda: self.shows(stub, places, want)), out.status())
+        self.assertEqual(post({'parts': {'goron': {'undershirt': '#ffffff'}}})[0], 200)
+        for body, text in (({'parts': {'kokiri': {'cape': '#ffffff'}}}, "unknown part of the kokiri tunic: 'cape'"),
+                           ({'parts': {'kokiri': {'sleeves': '#ffffff'}}}, 'share one weave'),
+                           ({'parts': {'kokiri': {'undershirt': '#ffffff'}}}, 'its parts: cap band'),
+                           ({'parts': {'kokiri': {'vest': 'red'}}}, 'bad color'),
+                           ({'parts': {'gerudo': {}}}, 'tunics:'), ({'parts': []}, 'must be an object')):
+            code, reply = post(body)
+            self.assertEqual(code, 400, body)
+            self.assertIn(text, reply['error'])
+        code, reply = post({'parts': {'kokiri': {'vest': '#ffffff'}}}, 'retroarch')
+        self.assertEqual(code, 400)
+        self.assertIn('lichii', reply['error'])
+        self.assertEqual(post({'kokiri': '#8020c0'})[1], {'ok': True, 'written': {'kokiri': '#8020c0'}})
+        self.assertNotIn('kokiri', core.state.snapshot().get('parts', {}))
+        core.restore('lichii')
+        self.assertEqual(core.state.snapshot(), {'target': 'lichii', 'colors': {}})
+        self.assertTrue(wait_for(lambda: self.shows(stub, places, {})))
 
 
 class Settings(unittest.TestCase):

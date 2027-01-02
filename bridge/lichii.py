@@ -3,6 +3,7 @@
 The game's colors are painted into textures, so this finds the textures the game keeps in memory
 (bridge/remake_locate.py), recolors the player's own copies (bridge/remake_pkg.py reads them from the game
 package, bridge/remake_recolor.py recolors them) and writes them over the GDB stub (bridge/gdb_remote.py).
+Parts of a tunic can have their own colors: only their blocks (bridge/remake_parts.py) take them.
 
 One worker thread does all the talking: a color request only records the latest wanted color, so requests
 that arrive while a write (a few seconds) runs are merged, never queued. Nothing is written unless the
@@ -24,8 +25,8 @@ import threading
 import time
 import traceback
 
-from . import gdb_remote, remake_locate, remake_pkg, remake_recolor
-from .colors import TUNICS
+from . import gdb_remote, remake_locate, remake_parts, remake_pkg, remake_recolor
+from .colors import TUNICS, merge_parts
 from .oot3d import NotSupported
 
 LICHII_PORT = 6543
@@ -41,7 +42,10 @@ _SCAN_CHUNK = 1 << 16
 _CHECKS = 4          # pieces of a texture compared before each write
 # The textures painted in the tunic's own color, and which tunic each belongs to. Child and adult Link share one.
 _SETS = (('kokiri', 'adult'), ('kokiri', 'child'), ('goron', 'adult'), ('zora', 'adult'))
-_TUNIC_OF = {t.name: tunic for tunic, age in _SETS for t in remake_pkg.TUNIC_TEXTURES[(tunic, age)] if t.colored}
+_TEXTURES = [(tunic, t) for tunic, age in _SETS for t in remake_pkg.TUNIC_TEXTURES[(tunic, age)]]
+# The others (undershirt, belt, hood ornaments...) are written only for a part color
+_COLORED = {t.name for _, t in _TEXTURES if t.colored}
+_TUNIC_OF = {t.name: tunic for tunic, t in _TEXTURES if t.colored or remake_parts.texture_parts(t.name)}
 # The child's cloth trim is mostly flat, which forces a scan step 17 times finer than the others: looked for
 # only once other textures of the child set show up.
 _NARROW = 'Mt_PantsParts_Player_Child_Alb'
@@ -70,6 +74,18 @@ def find_build_id(gdb, module, mappings):
     return None
 
 
+def _local(name, parts):
+    """The parts among `parts` that this texture paints."""
+    own = remake_parts.texture_parts(name)
+    return {part: color for part, color in parts.items() if part in own}
+
+
+def _needed(wanted):
+    """The textures that `wanted` ({tunic: (color or None, {part: color})}) changes."""
+    return {name for name, tunic in _TUNIC_OF.items() if tunic in wanted
+            and ((wanted[tunic][0] and name in _COLORED) or _local(name, wanted[tunic][1]))}
+
+
 def _check_offsets(original, held):
     """Where a copy is compared before writing it: pieces spread over it that are not flat, and that differ from
     the original when it holds a recolor (so a reloaded original is not mistaken for it)."""
@@ -77,13 +93,23 @@ def _check_offsets(original, held):
     if held is not original:
         usable = [at for at in usable
                   if held[at:at + remake_locate.PIECE] != original[at:at + remake_locate.PIECE]] or usable
-    usable = usable or [0]
-    step = max(1, len(usable) // _CHECKS)
-    return usable[::step][:_CHECKS]
+    picked = _spread(usable or [0])
+    if held is not original and all(held[at:at + remake_locate.PIECE] == original[at:at + remake_locate.PIECE]
+                                    for at in picked):
+        # a few part blocks can sit between every piece: compare some of them too
+        changed = [min(at, len(original) - remake_locate.PIECE) for at in range(0, len(original), 16)
+                   if held[at:at + 16] != original[at:at + 16]]
+        picked += _spread(changed)
+    return picked
+
+
+def _spread(offsets):
+    return offsets[::max(1, len(offsets) // _CHECKS)][:_CHECKS]
 
 
 class Lichii:
-    """apply({tunic: 'rrggbb'}) and restore() return at once; the worker thread does the rest.
+    """apply({tunic: 'rrggbb'}, {tunic: {part: 'rrggbb'}}) and restore() return at once; the worker thread does
+    the rest.
 
     nup: the player's own game package. interval: least seconds between writes. recheck: how often the known
     copies are compared. rescan: how often, while a color is on, memory is searched again for copies the game
@@ -100,17 +126,17 @@ class Lichii:
         self.lock = threading.Lock()
         self.wake = threading.Event()
         self.stopping = threading.Event()
-        self.wanted = {}              # {tunic: 'rrggbb'} to show; empty: the game's own colors
+        self.wanted = {}              # {tunic: (color or None, {part: color})}; empty: the game's own colors
         self.done = {}                # what the last finished write showed
         self._state = ('waiting', 'Waiting for Lichii at %s:%d (turn on its GDB stub). %s' % (host, port, WARNING))
         self.gdb = None
-        self.textures = None          # {name: remake_pkg.Texture}, the colored ones, read once
+        self.textures = None          # {name: remake_pkg.Texture}, the ones that can be written, read once
         self.plans = {}               # name -> remake_recolor.Plan
-        self.painted = {}             # name -> (color, the recolored bytes)
+        self.painted = {}             # name -> ((color, parts), the recolored bytes)
         self.offsets = {}             # (name, held bytes) -> where to compare
         self.copies = {}              # name -> {address: the bytes it should hold now}
         self.lost = {}                # name -> what a copy that failed its check had been written with
-        self.searched = set()         # tunics searched for on this connection
+        self.searched = set()         # textures searched for on this connection
         self.stale = False            # a copy failed its check: search again
         self.narrow_tried = False
         self.refused = False          # the last attempt found a game or build that is not supported
@@ -127,16 +153,26 @@ class Lichii:
     def connected(self):
         return self.status()['state'] == 'ready'
 
-    def apply(self, colors):
-        """Queue the colors of any of the three tunics; the ones it took. Latest wins per tunic."""
+    def apply(self, colors, parts=None):
+        """Queue the colors of any of the three tunics, and of parts of them; the tunic colors it took. Latest
+        wins per tunic: a tunic color covers all its parts, parts alone keep the tunic color."""
         state = self.status()
         if state['state'] == 'unsupported':
             raise NotSupported(state['message'])
         taken = {t: c for t, c in colors.items() if t in TUNICS}
-        if not taken:
+        parts = {t: {k: c.lower() for k, c in p.items()} for t, p in (parts or {}).items() if t in TUNICS}
+        if not taken and not parts:
             raise NotSupported('no tunic color for the Remake in Lichii')
         with self.lock:
-            self.wanted = dict(self.wanted, **{t: c.lower() for t, c in taken.items()})
+            wanted = dict(self.wanted)
+            for t in set(taken) | set(parts):
+                color = taken.get(t)
+                new = merge_parts(*wanted.get(t, (None, {})), color and color.lower(), parts.get(t))
+                if new[0] or new[1]:
+                    wanted[t] = new
+                else:
+                    wanted.pop(t, None)
+            self.wanted = wanted
         self.wake.set()
         return taken
 
@@ -244,15 +280,17 @@ class Lichii:
                 self._restore()
             self.done = {}
             return
+        self._load()
+        needed = _needed(wanted)
         now = time.monotonic()
         if now - self.checked >= self.recheck:
             self._check()
         due = self.look if now < self.settled_at else self.rescan
-        if self.stale or not set(wanted) <= self.searched or now - self.scanned >= due:
-            self._scan(set(wanted))
+        if self.stale or not needed <= self.searched or now - self.scanned >= due:
+            self._scan(needed)
         self._paint(wanted)
         if self.stale:      # a copy failed its check while writing: find where it went
-            self._scan(set(wanted))
+            self._scan(needed)
             self._paint(wanted)
         self.done = wanted
         self._report(wanted)
@@ -294,14 +332,14 @@ class Lichii:
                     self._drop(name, address)
         self.checked = time.monotonic()
 
-    def _scan(self, tunics, written=None):
-        """Search for the untouched textures of `tunics` and for what lost copies were written with (`written`:
+    def _scan(self, names, written=None):
+        """Search for the untouched textures `names` and for what lost copies were written with (`written`:
         {name: bytes}, searched instead). Copies the search confirms whole are added to the known ones."""
         self._load()
         if written is None:
-            targets = [(n, self.textures[n].data) for n, t in _TUNIC_OF.items() if t in tunics]
+            targets = [(n, self.textures[n].data) for n in _TUNIC_OF if n in names]
             targets += list(self.lost.items())
-            self.searched |= tunics
+            self.searched |= names
         else:
             targets = list(written.items())
         if self.stale:
@@ -335,21 +373,31 @@ class Lichii:
                 del self.lost[name]
         return new
 
-    def _bytes_for(self, name, color):
-        if color is None:
-            return self.textures[name].data
-        if self.painted.get(name, (None,))[0] != color:
+    def _bytes_for(self, name, want):
+        texture = self.textures[name]
+        color, parts = want or (None, {})
+        if name not in _COLORED:
+            color = None
+        parts = _local(name, parts)
+        if not color and not parts:
+            return texture.data
+        key = (color, tuple(sorted(parts.items())))
+        if self.painted.get(name, (None,))[0] != key:
             plan = self.plans.get(name)
             if plan is None:
-                texture = self.textures[name]
-                plan = self.plans[name] = remake_recolor.prepare(texture.data, texture.format, _TUNIC_OF[name])
-            self.painted[name] = (color, plan.recolor(color))
+                plan = self.plans[name] = remake_recolor.prepare(texture.data, texture.format, _TUNIC_OF[name],
+                                                                 colored=name in _COLORED)
+            new = plan.recolor(color) if color else texture.data
+            if parts:
+                plan.parts = plan.parts or remake_parts.part_offsets(name, texture)
+                new = plan.recolor(parts, onto=new)
+            self.painted[name] = (key, new)
             self.offsets = {k: v for k, v in self.offsets.items() if k[0] != name}
         return self.painted[name][1]
 
     def _paint(self, wanted):
-        """Write every known copy that does not show `wanted` yet, comparing each just before. A tunic not in
-        `wanted` gets its original."""
+        """Write every known copy that does not show `wanted` yet, comparing each just before. A texture that
+        `wanted` does not change gets its original."""
         for name, copies in list(self.copies.items()):
             if not copies:
                 continue
@@ -384,9 +432,9 @@ class Lichii:
         self._set_state('ready', 'Lichii connected. %s' % WARNING)
 
     def _report(self, wanted):
-        shown = {t for t in wanted
-                 if any(self.copies.get(n) for n, owner in _TUNIC_OF.items() if owner == t)}
-        found = sum(len(c) for n, c in self.copies.items() if _TUNIC_OF[n] in wanted)
+        needed = _needed(wanted)
+        shown = {_TUNIC_OF[n] for n in needed if self.copies.get(n)}
+        found = sum(len(c) for n, c in self.copies.items() if n in needed)
         message = 'Lichii connected, %d texture copies colored. ' % found
         missing = [t.title() for t in TUNICS if t in wanted and t not in shown]
         if missing:

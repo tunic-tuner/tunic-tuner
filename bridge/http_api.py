@@ -2,7 +2,9 @@
 
   GET  /status, GET /state, POST /colors?target=retroarch|soh|azahar|pj64|lichii, POST /restore?target=soh|azahar|pj64|lichii
   (target=lichii, on when a Remake package is set, recolors the Kokiri, Goron and Zora tunics; it answers 501 for an unsupported
-   game or build. /status: lichii (connected) and lichii_game: {state: ready|waiting|unsupported, message})
+   game or build. /status: lichii (connected) and lichii_game: {state: ready|waiting|unsupported, message}.
+   The body may also hold "parts": {tunic: {part: "#rrggbb"}} to color parts of a tunic on their own (docs/Lichii.md);
+   an unknown part is a 400 naming the tunic's parts. Other targets refuse "parts")
   (target=azahar answers 501 when Azahar runs a game other than Ocarina of Time 3D, Europe or USA;
    target=retroarch answers 501, writing nothing, unless it runs a known Ocarina of Time build: n64_versions.py.
    /status tells which, in retroarch_game: {state: ready|unsupported|waiting|no_answer, version, message})
@@ -19,7 +21,7 @@ from http.server import BaseHTTPRequestHandler
 from urllib.parse import urlparse, parse_qs
 
 from .chat_rules import ConfigError
-from .colors import parse_body
+from .colors import ColorError, parse_body, parse_parts
 from .core import Core
 from .oot3d import NotSupported
 from .twitch_auth import AuthError
@@ -267,12 +269,24 @@ def make_handler(ra, sail=None, core=None, twitch=None, azahar=None, pj64=None, 
             try:
                 n = int(self.headers.get('Content-Length', '0'))
                 data = json.loads(self.rfile.read(min(n, 4096)))
+                given = data.pop('parts', None) if isinstance(data, dict) else None
                 colors = parse_body(data)
             except ValueError:   # ColorError, bad JSON, bad Content-Length
                 return self._send(400, {'error': 'expected {"kokiri":"#rrggbb", ...}'})
+            parts = None
+            if given is not None:
+                if target != 'lichii':
+                    return self._send(400, {'error': '"parts" is for target=lichii (the Remake) only'})
+                try:
+                    parts = parse_parts(given)
+                except ColorError as e:
+                    return self._send(400, {'error': str(e)})
             try:
-                core.apply(colors, target)
+                core.apply(colors, target, parts)
             except NotSupported as e:
                 return self._send(501, {'error': str(e)})
-            self._send(200, {'ok': True, 'written': {k: '#' + v for k, v in colors.items()}})
+            reply = {'ok': True, 'written': {k: '#' + v for k, v in colors.items()}}
+            if parts is not None:
+                reply['parts'] = {t: {k: '#' + v for k, v in p.items()} for t, p in parts.items()}
+            self._send(200, reply)
     return H

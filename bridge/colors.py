@@ -5,9 +5,13 @@ Named colors: pass `names={'blue': '0000ff', ...}` (the list itself belongs to t
 """
 import re
 
+from .remake_parts import tunic_parts
+
 TUNICS = ('kokiri', 'goron', 'zora')
 ALL = 'all'   # same mode: one color on every tunic
 # The game's own tunic colors (sTunicColors in the decomp's z_player_lib.c; same bytes in the NTSC-U 1.2 ROM).
+# Parts of the Kokiri tunic painted by one weave that tiles (docs/Lichii.md): no color of their own
+SHARED_WEAVE = ('sleeves', 'skirt', 'cap')
 VANILLA = {'kokiri': '1e691b', 'goron': '641400', 'zora': '003c64'}
 HEX6 = re.compile(r'^#?([0-9a-fA-F]{6})$')
 HEX3 = re.compile(r'^#?([0-9a-fA-F]{3})$')
@@ -70,3 +74,34 @@ def parse_body(data):
             raise ColorError('bad entry: %r' % k)
         colors[k] = digits
     return colors
+
+
+def parse_parts(data):
+    """The HTTP body's "parts": {tunic: {part: '#rrggbb'}} -> {tunic: {part: 'rrggbb'}} (the Remake in Lichii only)."""
+    if not isinstance(data, dict):
+        raise ColorError('"parts" must be an object of tunic: {part: color}')
+    out = {}
+    for tunic, entries in data.items():
+        if tunic not in TUNICS or not isinstance(entries, dict):
+            raise ColorError('"parts" must be an object of tunic: {part: color}, tunics: %s' % ', '.join(TUNICS))
+        known, out[tunic] = tunic_parts(tunic), {}
+        for part, value in entries.items():
+            if tunic == 'kokiri' and part in SHARED_WEAVE:
+                raise ColorError('the Kokiri sleeves, skirt and cap share one weave, so %r cannot take its own color: '
+                                 'color them with the "kokiri" color' % part)
+            if part not in known:
+                raise ColorError('unknown part of the %s tunic: %r (its parts: %s)'
+                                 % (tunic, part, ', '.join(sorted(known))))
+            digits = _digits(value, short=False)
+            if digits is None:
+                raise ColorError('bad color for the %s %s: use #rrggbb' % (tunic, part))
+            out[tunic][part] = digits
+    return out
+
+
+def merge_parts(color, parts, new_color=None, new_parts=None):
+    """One tunic's (color, {part: color}) after a request. A new color covers every part, so it clears the parts
+    not sent with it; parts alone keep the color and replace the parts."""
+    if new_color is not None:
+        return new_color, dict(new_parts or {})
+    return color, dict(parts if new_parts is None else new_parts)

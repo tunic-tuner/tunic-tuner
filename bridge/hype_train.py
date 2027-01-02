@@ -165,9 +165,12 @@ class HypeTrain:
         if target is None:
             return   # nothing was written
         had = before['colors'] if before['target'] == target else {}
+        parts = before.get('parts') if before['target'] == target == 'lichii' else None
         if target in ('soh', 'azahar', 'pj64', 'lichii'):
             self.core.restore(target)
-            if had:
+            if parts:
+                self.core.apply(had, target, parts)
+            elif had:
                 self.core.apply(had, target)
         else:
             self.core.apply(dict(self.vanilla, **had), target)
