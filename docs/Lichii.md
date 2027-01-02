@@ -218,7 +218,7 @@ Which pixels are the tunic's cloth depends on the tunic (`remake_recolor.TESTS`)
 | Goron | Red: hue about -17..+11 degrees, saturation at least 0.4 | The tan flame-edged trim (hue 40), leather (hue 20-30), the gray-mauve stone plates (saturation 0.2) | 145, on the red channel |
 | Zora | Blue: hue about 195..265 degrees, saturation at least 0.2 | Anything that is not blue | 220, on the blue channel |
 
-The picker draws no Goron or Zora model, so their brightness is chosen here: the same curve (contrast 1.5, wool muting 0.3) with the reference scaled by how much brighter their main cloth is than the Kokiri's (median 82 green, 94 red, 146 blue on the textures). **A picked color comes out about as bright on all three tunics as on the Kokiri one in the picker.** So the Zora tunic, whose own blue is light, usually gets darker than it looks in the game. `GORON_REF` and `ZORA_REF` are the two numbers to change if it should not.
+The brightness of the Goron and Zora tunics is chosen here, and the picker's [Goron and Zora armor](Using-the-picker.md) uses the same tests and levels (`REMAKE_MASKS` in [app3d.js](../app3d.js)): the same curve (contrast 1.5, wool muting 0.3) with the reference scaled by how much brighter their main cloth is than the Kokiri's (median 82 green, 94 red, 146 blue on the textures). **A picked color comes out about as bright on all three tunics as on the Kokiri one in the picker.** So the Zora tunic, whose own blue is light, usually gets darker than it looks in the game. `GORON_REF` and `ZORA_REF` are the two numbers to change if it should not.
 
 ### Checked on the real textures
 

@@ -16,6 +16,8 @@
 | --- | --- | --- |
 | ![N64 Young and Adult Link in a red tunic](images/version-n64.png) | ![3DS Young and Adult Link in a red tunic](images/version-3ds.png) | ![Remake Young and Adult Link in a red tunic](images/version-remake.png) |
 
+In **Remake**, Adult Link wears the game's own Goron or Zora armor while you edit that tunic: choose **Different color per tunic** and click the Goron or Zora slot (colors that arrive from Twitch chat switch it the same way). Only the armor's cloth takes your color; leather, metal, undershirt, belts and trim keep theirs. Young Link only has the Kokiri tunic, and so does everything under **Same color for all tunics**.
+
 ## Looking around
 Drag a model to orbit it, scroll to zoom. With **Rotate together** ticked both views move as one.
 

@@ -48,11 +48,11 @@ node tools/test_pj64_script.cjs
 Both workflows ([`tests.yml`](../.github/workflows/tests.yml), [`bridge-app.yml`](../.github/workflows/bridge-app.yml)) run these. New Python tests go in a `test_*.py` file under `tests/`, `tools/` or `bridge/`, and every folder on the way needs an `__init__.py` (unittest skips it silently otherwise); import from the repo root and use only the standard library. A new Node test needs a `node <file>` line in the `node` job of `tests.yml`; the header comment of that file says the same.
 
 ## 6. Working on the 3D models
-Each model exists twice: as a `.glb` file and as a base64 constant in `app3d.js` (`CHILD_GLB_B64` / `ADULT_GLB_B64`, and the `_3DS_` and `_REMAKE_` ones). They must stay in sync. After changing a `.glb`, run
+Each model exists twice: as a `.glb` file and as a base64 constant in `app3d.js` (`CHILD_GLB_B64` / `ADULT_GLB_B64`, and the `_3DS_` and `_REMAKE_` ones); the Remake's Goron and Zora armor is in `armor_remake.js` instead, because `app3d.js` would pass the site's 20 MiB per-file limit. They must stay in sync. After changing a `.glb`, run
 ```bash
 node tools/sync_b64.cjs
 ```
-which rewrites all six constants from the files (no change if they already match). Commit both. The other scripts in `tools/` (`convert_3ds.cjs`, `bake_textures.cjs`, the `fix_*` ones) say in their header comment when to run `sync_b64.cjs`.
+which rewrites the six constants in `app3d.js` and `armor_remake.js` from the files (no change if they already match). Commit both. The other scripts in `tools/` (`convert_3ds.cjs`, `bake_textures.cjs`, the `fix_*` ones) say in their header comment when to run `sync_b64.cjs`.
 
 `TUNIC_MATS` (and `TUNIC_MATS_3DS`, `TUNIC_MATS_REMAKE`) in `app3d.js` list exactly which materials the picker tints: tunic and hat only. Hair, collar, belt, boots and skin keep their colors, so don't add them.
 
@@ -71,7 +71,7 @@ docker run --rm -v "$PWD":/src -w /src ghcr.io/zizmorcore/zizmor --no-progress .
 # Dockerfile
 docker run --rm -i hadolint/hadolint < Dockerfile
 # config and misconfiguration
-docker run --rm -v "$PWD":/src -w /src aquasec/trivy config --severity HIGH,CRITICAL --exit-code 1 --skip-dirs vendor --skip-files app3d.js .
+docker run --rm -v "$PWD":/src -w /src aquasec/trivy config --severity HIGH,CRITICAL --exit-code 1 --skip-dirs vendor --skip-files app3d.js,armor_remake.js .
 ```
 Each exits 0 when clean. The `trufflehog` line needs a normal clone (it cannot read a git worktree). CI also scans the built image with Trivy when the `Dockerfile` or `docker/` change. CodeQL (Python and JavaScript) runs only in CI.
 
