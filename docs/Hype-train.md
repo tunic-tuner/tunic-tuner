@@ -1,6 +1,6 @@
 # Rainbow during a hype train
 
-While a Twitch hype train runs on your channel, the bridge cycles the tunics through a rainbow in the connected game (Ship of Harkinian, RetroArch, Azahar or Project64) and the picker's preview follows. When the train ends, the colors from before come back. They also come back if the connection to Twitch is lost or you turn the setting off.
+While a Twitch hype train runs on your channel, the bridge cycles the tunics through a rainbow in the connected game (Ship of Harkinian, RetroArch, Azahar, Project64 or Lichii) and the picker's preview follows. When the train ends, the colors from before come back. They also come back if the connection to Twitch is lost or you turn the setting off.
 
 **Settings** (picker: **Hype train rainbow** under the Twitch section; or `chat.json` / `PUT /chat/config`):
 

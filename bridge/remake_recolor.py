@@ -14,7 +14,18 @@ marks `colored` for that tunic: Link's other textures hold look-alike colors (th
 undershirt is greenish khaki, leather straps are reddish brown).
 
 Endpoints that fail the test (skin, leather, metal, trim, the reserved zero padding) keep their bytes.
+
+Textures that paint several parts of the outfit can be colored part by part (blocks from remake_parts):
+
+    plan = prepare(data, 'astc', parts=remake_parts.part_offsets(name, texture), colored=True)
+    new = plan.recolor({'vest': 'c81e1e', 'cap band': 'ffd700'})
+
+Only the blocks of a named part change; every other byte keeps its original value. On a texture painted in the
+tunic's color (`colored`) a part's tunic colored pixels are recolored, as above; on the others (leather, linen,
+metal) the whole part is, as bright as its middle pixel is.
 """
+
+from .remake_parts import GROUPS, PART_NAMES
 
 ASTC, BC1, BC3 = 'astc', 'bc1', 'bc3'
 # the picker's TINT_REMAKE: how bright a texture pixel shows the picked color, and the wool muting
@@ -452,6 +463,24 @@ def _block_mode(mode):
 _modes = {}
 
 
+def _as_rgb(block, info):
+    """A one-partition gray block (CEM 0 or 1) as the same colors in RGB (CEM 8), weights untouched.
+    None if the weights leave too few bits for six color values."""
+    cems, top, start, codes, (count, weight_top, wbits) = info
+    value = _range(top).value
+    low, high = endpoints(cems[0], [value[c] for c in codes[0]])
+    below = 128 - wbits - 2 * _modes[block & 0x7ff][2]  # the dual plane's component sits under the weights
+    for best in reversed(COLOR_RANGE):
+        if _ise_bits(_coding(best), 6) <= below - start:
+            break
+    else:
+        return None
+    rng = _range(best)
+    numbers = [rng.near[end[0]] for _ in range(3) for end in (low, high)]
+    room = ((1 << below) - 1) & ~((1 << start) - 1)
+    return (block & ~room & ~(15 << 13)) | 8 << 13 | ise_encode(numbers, rng.coding) << start
+
+
 def parse(block):
     """A 128-bit block (little-endian integer) as (cems, color range, first color bit, codes per
     partition, weights (count, largest value, bit count)). None for a reserved or HDR block."""
@@ -534,10 +563,10 @@ class Plan:
     After a recolor, `flat` counts the rewritten blocks that had to become a single color and
     `mirrored` those whose weights were mirrored to keep an endpoint mode's order."""
 
-    def __init__(self, data, fmt, tunic='kokiri'):
+    def __init__(self, data, fmt, tunic='kokiri', parts=None, colored=True, test=None, regray=False):
         if tunic not in TESTS:
             raise ValueError('unknown tunic: %r' % (tunic,))
-        self.tunic, self.test = tunic, TESTS[tunic]
+        self.tunic, self.test = tunic, test or TESTS[tunic]
         self.format = format_name(fmt)
         self.data = bytes(data)
         size = 8 if self.format == BC1 else 16
@@ -546,6 +575,8 @@ class Plan:
         self.stats = {'blocks': len(self.data) // size, 'green': 0, 'other': 0, 'unreadable': 0,
                       'flat': 0, 'mirrored': 0}
         self.colors = {}  # source color -> (mask, level); mask > 0 only for the tunic's own
+        self.parts, self.colored, self._sub = parts or {}, colored, {}
+        self.regray = regray  # rewrite gray-only ASTC blocks so they can take a color
         if self.format == ASTC:
             self._plan_astc()
         else:
@@ -612,6 +643,19 @@ class Plan:
                 else:
                     stats['other'] += 1
                 continue
+            if self.regray:
+                info = parse(block)
+                if info and info[0] in ((0,), (1,)):
+                    converted = _as_rgb(block, info)
+                    if converted is None:  # the weights leave no room for a color: one color for the block
+                        value = _range(info[1]).value
+                        low, high = endpoints(info[0][0], [value[c] for c in info[3][0]])
+                        color = ((low[0] + high[0]) // 2,) * 3
+                        self._is_tunic(color)
+                        self.voids.append((at, color, 255))
+                        stats['green'] += 1
+                        continue
+                    block = converted
             found = parsed.get(block, False)
             if found is False:
                 found = parsed[block] = self._tunic_block(block)
@@ -700,8 +744,59 @@ class Plan:
                 worst = found[1]
         return numbers, worst
 
-    def recolor(self, hex_color):
-        return self._recolor_astc(hex_color) if self.format == ASTC else self._recolor_bc(hex_color)
+    def recolor(self, color):
+        """The new bytes, in 'rrggbb' for the whole texture, or {part: 'rrggbb'} part by part."""
+        if isinstance(color, dict):
+            return self._recolor_parts(color)
+        return self._recolor_astc(color) if self.format == ASTC else self._recolor_bc(color)
+
+    def _recolor_parts(self, colors):
+        unknown = sorted(set(colors) - PART_NAMES)
+        if unknown:
+            raise ValueError('unknown part: %s' % ', '.join(unknown))
+        wanted = {}
+        for group, names in GROUPS.items():
+            if group in colors:
+                wanted.update({name: colors[group] for name in names})
+        wanted.update({k: v for k, v in colors.items() if k not in GROUPS})  # a part's own name wins over its group
+        out = bytearray(self.data)
+        size = 8 if self.format == BC1 else 16
+        for part, offsets in self.parts.items():
+            if part not in wanted or not offsets:
+                continue
+            new = self._part_plan(part).recolor(wanted[part])
+            for i, at in enumerate(offsets):
+                out[at:at + size] = new[i * size:(i + 1) * size]
+        return bytes(out)
+
+    def _part_plan(self, part):
+        """A plan over just one part's blocks (blocks are independent, so they can be lined up and put back)."""
+        plan = self._sub.get(part)
+        if plan is None:
+            size = 8 if self.format == BC1 else 16
+            blocks = b''.join(self.data[at:at + size] for at in self.parts[part])
+            make = Plan if self.colored else _repaint_all
+            plan = make(blocks, self.format, self.tunic)
+            self._sub[part] = plan
+        return plan
+
+
+def _luma(c):
+    return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]
+
+
+def _repaint_all(blocks, fmt, tunic):
+    """A plan that recolors every endpoint, its brightness measured against the blocks' middle (median) one."""
+    seen = []
+
+    def note(r, g, b):
+        seen.append(_luma((r, g, b)))
+        return 1.0, 1.0
+
+    Plan(blocks, fmt, tunic, test=note)
+    ref = max(1.0, sorted(seen)[len(seen) // 2]) if seen else REF
+    return Plan(blocks, fmt, tunic, regray=True,
+                test=lambda r, g, b: (1.0, (max(_luma((r, g, b)), 0.001) / ref) ** CONTRAST))
 
 
 def _rgb565(v):
@@ -714,8 +809,8 @@ def _pack565(c):
     return (r * 31 + 127) // 255 << 11 | (g * 63 + 127) // 255 << 5 | (b * 31 + 127) // 255
 
 
-def prepare(data, fmt, tunic='kokiri'):
-    return Plan(data, fmt, tunic)
+def prepare(data, fmt, tunic='kokiri', parts=None, colored=True):
+    return Plan(data, fmt, tunic, parts, colored)
 
 
 def recolor(data, fmt, hex_color, tunic='kokiri'):

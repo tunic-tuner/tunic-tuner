@@ -1,8 +1,76 @@
-# Lichii (OoT Remake): live tunic research
+# Lichii (OoT Remake on PC)
 
-Can the bridge set the Remake's tunic color while the game runs in [Lichii](https://github.com/zortos293/Lichii)? This page records the research and the five live checks of 2027-01-01. The bridge now has a [`lichii` output](#the-bridge-output-bridgelichiipy); the picker does not offer it yet (see [Live update](Live-update.md)).
+The bridge recolors Link's tunics in the Switch 2 Ocarina of Time remake while it runs in [Lichii](https://github.com/zortos293/Lichii), a Switch 2 emulator for PC. It writes the recolored tunic textures into the running game through Lichii's debugger (the "GDB stub"), so nothing on disk is changed.
 
-## Verdict: GO by writing textures (GO-B)
+## What you need
+
+| | |
+| --- | --- |
+| Emulator | Lichii **build 457** ([tag `build-457`](https://github.com/zortos293/Lichii/releases/tag/build-457)), tested on Windows |
+| Game | Title `0400486024DEC000`, update **v131072** (shown as 1.1.1), build id **`E0F3CCFA…`**. Any other game or build is refused and nothing is written |
+| Game package | Your own `.nup` of that version. The bridge only reads it, to know what the textures look like. No game data comes with this project |
+| Bridge | The [Tunic Bridge app](../app/README.md), or `tools/live_bridge.py` (Python 3.14+, or an older Python with `backports.zstd` from [app/requirements.txt](../app/requirements.txt)) |
+
+## Security: read this first
+
+**Build 457's GDB stub has no password and listens on every network interface.** While it is on, anyone who can reach port `6543` on your PC can read and change the game's memory. Only use it on a network you trust, turn the stub off when you are done, and block the port from other machines. In an administrator PowerShell on the Lichii PC:
+
+```powershell
+New-NetFirewallRule -DisplayName "Block Lichii GDB stub" -Direction Inbound -Protocol TCP -LocalPort 6543 -Action Block
+```
+
+A bridge on the same PC still connects: Windows Firewall does not filter `127.0.0.1`. Don't add this rule if the bridge runs on another machine (or in WSL): it would block the bridge too. `Remove-NetFirewallRule -DisplayName "Block Lichii GDB stub"` removes it.
+
+## Setup
+
+1. **Turn on the stub.** In Lichii: **Emulation → Configure → Debugging → Enable GDB Stub**, port `6543`. Or, with Lichii closed (it rewrites the file on exit), set this in `%APPDATA%\lichii\config\qt-config.ini`:
+
+   ```ini
+   use_gdbstub\default=false
+   use_gdbstub=true
+   ```
+
+2. **Give the bridge your game package.** In the Tunic Bridge app's settings page set **OoT Remake package** to the full path of your `.nup`, leave **Lichii address** at `127.0.0.1:6543`, save, then quit the app and open it again. Command line: `python tools/live_bridge.py --remake-nup "C:\path\to\game.nup"` (`--lichii host:port` changes the address; port `0` turns it off).
+3. **Start the bridge, then the game.** With the stub on, **the game waits at boot until the bridge connects**: a black screen means the bridge is not running or not set up.
+4. In the [picker](Using-the-picker.md) choose **Remake** (the *Game* is **Lichii (PC)**) and tick **Live**. The status says *Lichii: connected*.
+
+Colors from [Twitch chat](Twitch-chat.md), channel points, tips and the hype train reach it like the other games. By hand: `/colors?target=lichii` and `/restore?target=lichii` on the bridge.
+
+## What works
+
+| Tunic | Changes color | Stays as it is |
+| --- | --- | --- |
+| Kokiri, Young Link | Vest, sleeves, skirt, cap, trim | Belt, boots, hair, skin |
+| Kokiri, adult Link | Vest, sleeves, skirt, cap, trim | Shirt, leggings, belt, boots, hair, skin |
+| Goron (adult only) | Vest, over-tunic, sleeves, skirt, cap | Undershirt and leggings, belt and strap, stone plates, flame trim, earring |
+| Zora (adult only) | Vest, sleeves, skirt, cap, trim | Shirt and leggings, belt and strap, hem ornaments |
+
+- Young Link's shorts textures are recolored too; they sit under the skirt and show only when it lifts, as in a roll.
+- A new color takes a few seconds (about 3 s for the Kokiri tunic, 5 to 9 s the first time), and the frame rate dips while it is written. A hype train rainbow writes all the time, so expect the dip for as long as the train.
+- A tunic you have not worn yet is not in memory. It is colored once you put it on; the status says which one is waiting.
+- The Goron and Zora recolors were checked in the game with a script, and the bridge's own output with the Kokiri tunic. Goron and Zora **through the bridge** have not been checked in the running game yet.
+
+### Other models change too
+
+The game shares some textures, so a color also shows on these (read from the game's model files, not checked in the game):
+
+- **Sleeves, skirt and cap cloth** (`Angin_Tile_A_Alb`, both Kokiri tunics): Mido, the Kokiri bed, the fairy ocarina holder, the child and adult armor items and Link's other variants. Young and adult Link share it.
+- **Young Link's vest and trim:** a child's hat, the child armor item and one of Link's other variants. His shorts cloth is also Saria's.
+- **Adult Link's vest and trim:** the adult armor item and Dark Link.
+- **Goron and Zora:** their armor items.
+
+## Putting the game's colors back
+
+- Press **Restore the game's colors** in the picker, untick **Live**, or quit the bridge: it writes the original textures back from your package.
+- A copy of a texture the bridge cannot find any more keeps its color until the game loads it again.
+- A bridge that is killed cannot restore. **Restart Lichii**: nothing on disk was changed, so the game has its own colors again. Also restart before starting a new bridge, which does not recognize textures an earlier one painted.
+- Done for good? Turn the stub off again, so the game no longer waits at boot and the port is closed.
+
+## Research notes
+
+How this was worked out, what was checked live on 2027-01-01 and how the bridge code works.
+
+### Verdict: GO by writing textures (GO-B)
 
 **Writing Link's tunic textures in the running game recolors him at once.** No rebuild, pause or restart is needed, and it holds through tunic swaps. Writing his material values does not work.
 
@@ -14,9 +82,9 @@ Can the bridge set the Remake's tunic color while the game runs in [Lichii](http
 | Survives a tunic swap, a loading zone or a save load | **Yes** on screen, but the game moves copies around: see [what invalidates a write](#what-invalidates-a-written-texture). |
 | Can the textures be found over the stub alone? | **Yes**, in a few seconds for both ages ([bridge/remake_locate.py](#finding-the-textures-bridgeremake_locatepy)). |
 | Which texture paints which part | [Outfit parts](#outfit-parts): everything Link wears is mapped, except a few textures that never showed. |
-| Still open | [Write speed, and a live check of the output's rescan rule](#what-a-real-lichii-output-still-needs). |
+| Still open | [Write speed, and a live check of the output's rescan rule](#still-open). |
 
-## Texture memory (second live check)
+### Texture memory (second live check)
 
 Adult Link, Lichii build 457, the GDB stub on.
 
@@ -40,13 +108,13 @@ Adult Link, Lichii build 457, the GDB stub on.
 
 Lichii's source agrees with the result: the stub's `M` packet calls `Memory::WriteBlock`, which reports the write to the GPU (`HandleRasterizerWrite` → `OnCPUWrite`), so the texture cache uploads the texture again ([memory.cpp](https://github.com/zortos293/Lichii/blob/build-457/src/core/memory.cpp), [gdbstub.cpp](https://github.com/zortos293/Lichii/blob/build-457/src/core/debugger/gdbstub.cpp)).
 
-### The Goron vest and over-tunic
+#### The Goron vest and over-tunic
 
 **They can be recolored.** In the third check, solid red written into both copies of `Mt_Angin_Armor_Adult_Goron_Alb` and `Mt_Vest_Armor_Adult_Goron_Alb` showed on the next screenshot of the Equipment screen: the vest, over-tunic, skirt and hood all turned red. It held through a Goron → Kokiri → Goron swap, and writing the package's bytes back restored the tunic. The two textures are the red ones (decoded from the package).
 
 Why the second check saw nothing was found in the fourth: [the drawn copy loads late](#the-goron-nothing-visible-puzzle).
 
-## Outfit parts
+### Outfit parts
 
 Fourth and fifth live checks, 2027-01-01, Lichii build 457: every texture of one outfit got a different solid color at the same time (an ASTC void-extent block, or two equal 565 endpoints for BC1 and BC3; BC3 kept its alpha), then Link was looked at on the Equipment screen (turned too) and, for the child, in the world. The fifth check added everything Link wears besides the tunic: boots, belts, undershirts, gauntlets and the Goron's Bracelet. `parts` in [`remake_pkg.TUNIC_TEXTURES` and `OUTFIT_TEXTURES`](#which-textures-are-the-tunic) records this. "Cap" is Link's hat; "vest" is the over-tunic.
 
@@ -95,11 +163,11 @@ Fourth and fifth live checks, 2027-01-01, Lichii build 457: every texture of one
 - The masks (`Armor_Child_Mask_*`), the accessories (Bunny Hood, goggles), shields, swords and the quiver are not clothing and are not listed.
 - The shared list is from the model files of the package (which names the texture), not from looking at those models in the game. The child and adult cloth weave being one texture was seen: a child recolor stayed on adult Link after loading the adult save.
 
-### The Zora undershirt
+#### The Zora undershirt
 
 The fourth check wrote `Mt_Inner_Armor_Adult_Zora_Alb` and saw nothing change. In the fifth, the search was repeated until the set of copies held for 10 s, writing every copy: both copies turned the undershirt sleeves, collar and leggings. The miss was most likely the late copy below; that was not tested on its own.
 
-### The Goron "nothing visible" puzzle
+#### The Goron "nothing visible" puzzle
 
 Scanning over and over while the Goron tunic was put on:
 
@@ -111,7 +179,7 @@ Scanning over and over while the Goron tunic was put on:
 
 The **later copy is the one drawn**: writing white and green into only the late copies changed Link while the early ones kept red and yellow. Zora did the same: writing every copy at first sight changed nothing on screen, and writing the copies that appeared 4 s to 20 s later turned him. So the second live check most likely wrote only copies that were not drawn. Goron's other three textures had one copy each.
 
-### What invalidates a written texture
+#### What invalidates a written texture
 
 Written copies were checked with `is_current` (what was written) and on screen.
 
@@ -127,7 +195,7 @@ Written copies were checked with `is_current` (what was written) and on screen.
 
 A copy written with one solid color cannot be found again once moved: the locator skips flat pieces (every solid-color texture is all flat). The bridge writes recolored textures, which keep the weave, so its search for the last written bytes still works.
 
-#### The rule for the output
+##### The rule for the output
 
 1. **After a tunic appears, keep looking** until the set of copies stays the same for about 8 s, writing each new copy. The late one is the visible one.
 2. **Before each write**, check the copy holds what it should (the output does).
@@ -136,11 +204,11 @@ A copy written with one solid color cannot be found again once moved: the locato
 5. **After a restart**, forget every address and write again.
 6. Restore only reaches copies it can find. A moved or freed one keeps its color until the game loads it again; restarting Lichii always clears it.
 
-### Checked live: Goron and Zora
+#### Checked live: Goron and Zora
 
 [`remake_recolor`](#recoloring-the-textures-bridgeremake_recolorpy) on the `colored` textures, written to every copy once the set was steady: Goron in `2860c8` and `1e691b` (the red cloth turned blue and green; the tan flame trim and stone plates stayed), Zora in `c81e1e` and `8020c0` (cloth, vest and trim turned red and purple; belt, leggings and ornaments stayed). Both were restored.
 
-## Material values (rebuild test)
+### Material values (rebuild test)
 
 Red was written into the white `vec4`s of every match of Link's `Mt_Vest` / `Mt_Cloth` (child) and `Mt_Vest` / `Mt_Angin` (adult) material data, about 48,000 values, and left there while the game was made to rebuild things.
 
@@ -154,7 +222,7 @@ After the values were restored the road stayed red, and loading the same save ag
 
 Writing during the load itself was tried, but one search of memory takes too long to catch it, so that is untested.
 
-## The bridge output: `bridge/lichii.py`
+### The bridge output: `bridge/lichii.py`
 
 `--remake-nup <your game.nup>` on [tools/live_bridge.py](../tools/live_bridge.py) (the app: the same-named setting) turns it on; `--lichii host:port` (default `127.0.0.1:6543`, port 0 = off) says where the stub is. Send colors to `/colors?target=lichii`, put the game's own back with `/restore?target=lichii`. Chat, channel points, tips and the hype train reach it like the other games.
 
@@ -181,7 +249,7 @@ A search takes a few seconds and colors wait for it, so just after a tunic appea
 - **Shared texture:** `Angin_Tile_A_Alb` is also Mido's, a Kokiri bed's and other Link variants', so they change color too.
 - A texture already recolored by an earlier, killed bridge is not recognized; restart the game.
 
-### Checked live
+#### Checked live
 
 Of the first version (Kokiri only; the rule above is newer).
 
@@ -193,12 +261,12 @@ Of the first version (Kokiri only; the rule above is newer).
 - The frame rate dipped while a color was being written (a frame of 48 ms was seen; about 50 FPS otherwise). A hype train rainbow writes all the time, so expect the dip to last as long as the train.
 - Checked later (fourth check): **child Link** (2860c8, c81e1e, 8020c0 showed on him with the weave kept, restore brought the green back; first color 8.7 s, later changes 2.6-2.9 s, one copy of each of his five textures).
 
-## What a real `lichii` output still needs
+### Still open
 
-1. **A live check of the [rescan rule](#the-bridge-output-bridgelichiipy) and of Goron and Zora.** The recolors were [checked in the game](#checked-live-goron-and-zora) with a script; the output's own searching and rewriting has only run against a fake stub.
+1. **A live check of the [rescan rule](#the-bridge-output-bridgelichiipy) and of Goron and Zora.** The recolors were [checked in the game](#checked-live-goron-and-zora) with a script; the output's own searching and rewriting of those has only run against a fake stub.
 2. **Speed.** The Kokiri set is about 1.5 MB per copy and writes run at about 1.1 MB/s; with two copies a change takes about 3 s. Goron and Zora add about 1.5 and 1.7 MB per copy when they are in memory. Larger or pipelined write packets are untried.
 
-## Reading the textures: `bridge/remake_pkg.py`
+### Reading the textures: `bridge/remake_pkg.py`
 
 Reads Link's tunic albedo textures from the player's own game package (`.nup`), as the bytes the game keeps in memory: block-linear, all mip levels. Those bytes are both what to search memory for and the source of a recolor. [The locator](#finding-the-textures-bridgeremake_locatepy) and [the output](#the-bridge-output-bridgelichiipy) use it.
 
@@ -217,7 +285,7 @@ vest.mips                                      # per level: offset, size, width,
 - **Errors** are all `RemakePackageError` (a missing or damaged package, an unknown format or layout).
 - **Tests:** [tools/test_remake_pkg.py](../tools/test_remake_pkg.py) builds a made-up package (no game data), and checks the real one when it is on the PC (`REMAKE_NUP` sets its path; skipped otherwise). The compression tests are skipped on a Python with no zstd.
 
-### Which textures are the tunic
+#### Which textures are the tunic
 
 `TUNIC_TEXTURES` in the module. Sizes are the bytes in memory. "Tunic color" is the module's `colored` flag: whether the texture is painted in the tunic's own color, judged by decoding the ASTC ones and, for the BC1 and BC3 ones, from the materials the picker tints (`TUNIC_MATS_REMAKE` in [app3d.js](../app3d.js)).
 
@@ -248,7 +316,7 @@ vest.mips                                      # per level: offset, size, width,
 - All of them have been seen in memory ([outfit parts](#outfit-parts)). `parts` in `TunicTexture` names what each paints.
 - `OUTFIT_TEXTURES` is a sibling table, with the same row type, for everything else Link wears: leather, boots, linen, feathers, the beads, gauntlets and the bracelet. Its keys are a tunic and age as above, plus `('equipment', 'child'/'adult')`. Every row is `colored=False`, so the bridge's tunic color never writes it; a per-part recolor can. Its sizes are in the [outfit parts](#outfit-parts) table.
 
-## Finding the textures: `bridge/remake_locate.py`
+### Finding the textures: `bridge/remake_locate.py`
 
 Finds every in-memory copy of the tunic textures using only the GDB stub. It writes nothing. [The output](#the-bridge-output-bridgelichiipy) uses it.
 
@@ -263,7 +331,7 @@ with gdb_remote.GdbRemote(timeout=30) as gdb:
 
 From a command line: `python -m bridge.remake_locate <game.nup> kokiri adult`.
 
-### Why it samples instead of reading everything
+#### Why it samples instead of reading everything
 
 The game had **9.2 GB** of writable memory mapped (7.2 GB heap, 2.0 GB alias), and the stub sends about 35 MB/s at best, so reading it all takes about five minutes. The limit is the stub, not the client. A single small read costs about 0.04 ms, so the locator:
 
@@ -286,7 +354,7 @@ A texture that needs a step below `FLAT_STRIDE` (64 KB) is searched only within 
 
 Client on Windows (Python 3.14), Lichii build 457, the game running.
 
-### When to scan again
+#### When to scan again
 
 `is_current(gdb, address, expected)` re-reads 64 bytes (0.1-0.5 ms). Pass what the memory should hold now: the original texture, or what was last written over it. A scan for the originals does not find a copy that has been recolored. A solid-color block repeats, so after a solid write this check cannot tell one texture from another.
 
@@ -294,7 +362,7 @@ Client on Windows (Python 3.14), Lichii build 457, the game running.
 - **After a load**, copies in the alias region read as stale and were gone from the next scan; the heap copies stayed at the same addresses. Each texture had two copies before (one alias, one heap) and one after.
 - Textures stayed in memory after their tunic was taken off, and after loading another save.
 
-### Measured live
+#### Measured live
 
 - Adult Link: every Kokiri texture found, then, after equipping the Goron tunic, every Goron texture.
 - **Child Link** (fourth check, on a child save the player prepared): all five textures found, two copies each. A save that looked like child Link earlier (Hall of Fallen Foes) is in fact adult Link.
@@ -302,7 +370,7 @@ Client on Windows (Python 3.14), Lichii build 457, the game running.
 
 Tests: [tools/test_remake_locate.py](../tools/test_remake_locate.py), against a fake stub with a made-up memory map.
 
-## Recoloring the textures: `bridge/remake_recolor.py`
+### Recoloring the textures: `bridge/remake_recolor.py`
 
 Nothing is decoded to pixels and encoded again. Each 16-byte block (8 for BC1) keeps its layout and its per-pixel weights, which hold the weave and stitching; only its **endpoint colors** are rewritten with the picker's Remake tint (`TINT_REMAKE`: its brightness curve and wool muting, and for the Kokiri tunic its green test). Output has the input's size, blocks are independent (the block-linear order in memory does not matter) and it needs only Python's standard library. [The output](#the-bridge-output-bridgelichiipy) calls it for all three tunics.
 
@@ -322,7 +390,7 @@ new = plan.recolor('1e691b')      # once per color change; plan.stats counts the
 - **Fallbacks, counted in `stats`.** A block whose recolored ends still miss badly (for example green and brown at once in mode 6) becomes one color, the average (`flat`). Gray modes (0, 1, 4, 5) are never tunic colored and are left as they are. Reserved or HDR blocks are left as they are (`unreadable`); in the real textures every one of these is all zeros, the padding of the memory layout.
 - **Which textures.** Only the rows of [`remake_pkg.TUNIC_TEXTURES`](#which-textures-are-the-tunic) marked "yes", each with its own tunic's test. Others hold look-alike colors: the adult's white undershirt (`Mt_Inner_Player_Adult_Alb`) is khaki that the green test takes, and the Goron leather has reddish browns.
 - **Shared textures.** `Angin_Tile_A_Alb` (sleeves, skirt, hat) is a plain tiling weave, but the package's models also use it for **Mido** (`Npc_Kokiri_MC_Mido`), a Kokiri **bed** (`Obj_Kokiri_Bed_A_01`) and the Op/Dark variants of Link. Writing it recolors those too.
-### The color tests
+#### The color tests
 
 Which pixels are the tunic's cloth depends on the tunic (`remake_recolor.TESTS`). Each test fades in at its edges.
 
@@ -334,9 +402,9 @@ Which pixels are the tunic's cloth depends on the tunic (`remake_recolor.TESTS`)
 
 The brightness of the Goron and Zora tunics is chosen here, and the picker's [Goron and Zora armor](Using-the-picker.md) uses the same tests and levels (`REMAKE_MASKS` in [app3d.js](../app3d.js)): the same curve (contrast 1.5, wool muting 0.3) with the reference scaled by how much brighter their main cloth is than the Kokiri's (median 82 green, 94 red, 146 blue on the textures). **A picked color comes out about as bright on all three tunics as on the Kokiri one in the picker.** So the Zora tunic, whose own blue is light, usually gets darker than it looks in the game. `GORON_REF` and `ZORA_REF` are the two numbers to change if it should not.
 
-### Checked on the real textures
+#### Checked on the real textures
 
-#### Kokiri
+##### Kokiri
 
 Local only, 2027-01-01: the textures were read from the package, recolored (`c81e1e`, `2860c8`, `e8e8e8`, `399c21`), and decoded next to the originals with `tools/astc.cjs` and a BC decoder. Compared with the picker's tint applied to each pixel of the decoded original:
 
@@ -358,7 +426,7 @@ About 0.3 s of computing per color change for the adult and 0.4 s for the child,
 
 The recolored textures were later written into the running game by [the output](#checked-live).
 
-#### Goron and Zora
+##### Goron and Zora
 
 Local only: every mip level of the `colored` textures, recolored (Goron in `2860c8`, Zora in `c81e1e`), decoded with `tools/astc.cjs` and compared pixel by pixel with the decoded original. The check is `RealArmorTests` in [tools/test_remake_recolor.py](../tools/test_remake_recolor.py) (about 30 s; skipped without the package). "Tunic pixels" pass the test fully; "others" fail it fully, and count as moved when a channel changed by more than 24 of 255.
 
@@ -374,20 +442,52 @@ Local only: every mip level of the `colored` textures, recolored (Goron in `2860
 - No block became flat.
 - Both recolors were later [written into the running game](#checked-live-goron-and-zora).
 
-## First live check: material values
+### Coloring parts separately: `bridge/remake_parts.py`
 
-### The game boots with the monitor on
+Several textures paint more than one part of the outfit ([Outfit parts](#outfit-parts)). For those that are one picture per model, the parts sit in different places on the picture, so writing only a part's compressed blocks colors it alone:
+
+```python
+from bridge import remake_parts, remake_recolor as rr
+parts = remake_parts.part_offsets(name, texture)       # {part: [byte offsets]}, all mip levels
+plan = rr.prepare(texture.data, texture.format, 'kokiri', parts=parts, colored=True)
+new = plan.recolor({'vest': 'c81e1e', 'trim': 'ffd700'})
+```
+
+Blocks of the parts you do not name keep their original bytes. A name a texture does not have is ignored (pass the same dictionary to every texture); a name no texture has is an error. `trim` stands for `sleeve trim`, `collar`, `cap trim` and `hem fringe`, and a part's own name wins over it. The Lichii output does not use this yet.
+
+| Texture | Parts |
+| --- | --- |
+| `Mt_Vest_Player_Child_Alb`, `Mt_Vest_Player_Adult_Alb`, `Mt_Vest_Armor_Adult_Goron_Alb`, `Mt_Vest_Armor_Adult_Zora_Alb` | `vest`, `cap band` |
+| `Mt_Cloth_Parts_Player_Child_Alb`, `Mt_Angin_Acs_Player_Adult_Alb` | `sleeve trim`, `collar`, `cap trim`, `hem fringe` |
+| `Mt_Angin_Acs_Armor_Adult_Zora_Alb` | `collar`, `cap trim` |
+| `Mt_Angin_Armor_Adult_Goron_Alb`, `Mt_Angin_Armor_Adult_Zora_Alb` | `sleeves`, `skirt` (with the shirt under the vest), `cap` |
+| `Mt_Inner_Armor_Adult_Goron_Alb`, `Mt_Inner_Armor_Adult_Zora_Alb` | `undershirt`, `leggings` |
+| `Mt_Leater_Upper_Armor_Adult_Goron_Alb`, `Mt_Leater_Upper_Armor_Adult_Zora_Alb` | `belt`, `strap`, `pouch`, `headband` |
+| `Mt_HoodAcs_Armor_Adult_Goron_Alb` | `earring`, `buckle` |
+| `Mt_Parts_Armor_Adult_Zora_Alb` | `hem ornaments` (the whole texture) |
+
+- **What cannot be split.** `Angin_Tile_A_Alb` (the Kokiri sleeves, skirt and cap, child and adult) is a small weave that the meshes repeat many times: all three use the same blocks, so they can only be one color. Giving them their own colors would take the game's meshes or materials changed, which a texture write cannot do.
+- **Which color a part takes.** On a texture painted in the tunic's color (`colored`), the [tunic's color test](#the-color-tests) still applies inside the part, so leather, stone plates and tan flame trim stay. On the others (undershirt, leather, hood ornaments, Zora hem) the whole part takes the color, as bright as the part's middle pixel is. ASTC blocks stored as gray only (much of the linen) are rewritten as RGB blocks with the same weights; the few whose weights leave no room for a color become a single color.
+- **Where the tables come from.** [tools/make_remake_regions.py](../tools/make_remake_regions.py) groups the triangles of the picker's Remake models (`object_link_*_remake*.glb`, which keep the game's material names) into connected pieces, names each by material and place on the body, and rasterizes its UVs onto the texture. [bridge/remake_regions.py](../bridge/remake_regions.py) keeps only which level-0 block belongs to which part, as run lengths (about 60 KB, no pixel data). The package is read just for each texture's size and format: `python3 tools/make_remake_regions.py <game.nup>` (about 4 s).
+- **Why a shipped table.** Working it out at run time would need the model files inside the bridge app (about 15 MB) or a mesh reader for the game's own model format.
+- **Smaller mips** take the part that covers most of each block. At level 0 almost every block belongs to one part: at most 49 blocks of a texture (the adult's trim, of about 27,600) hold texels of two, and such a block takes the color of the part with the most in it. Only the Goron vest and hood textures have parts that overlap at all (19 texels each).
+- **Tests:** [tools/test_remake_parts.py](../tools/test_remake_parts.py), on a made-up mesh and texture. With the package on the PC it also checks the shipped table against the generator and each texture's recolor, and `REMAKE_PARTS_OUT=<folder>` saves a picture of each mask (game data: keep it out of the repo).
+- **Not checked in the running game.** Which block paints which part was checked offline, by drawing the recolored textures on the models.
+
+### First live check: material values
+
+#### The game boots with the monitor on
 
 The earlier `Vulkan initialization failed with error: VK_ERROR_UNKNOWN` came from the monitor being off. With it on, Windows listed the Odyssey G91SD as present and OK, `vulkaninfo --summary` printed no `ERROR` line (AMD Radeon RX 9070 GRE, driver 26.10.44), and the game booted on the first launch (`lichii.exe -g <game>`, started through the Windows shell, GDB stub on). No renderer setting was changed.
 
-### The stub and the client
+#### The stub and the client
 
 - With the stub on, the game sat at "Launching... 100%" until a client connected and sent `c`. It kept running after the client disconnected, and later clients could connect again.
 - `bridge/gdb_remote.py` worked against the real stub: no-ack mode, `c`, `get info`, reads and writes, all while the game ran.
 - **The game's main module is not listed as `main`.** `get info` names it `Owl.nss` (with `nnrtld`, `movie` and `nnSdk`), so the client's `main_base()`, which looked for `main`, raised on the real game. It now looks for `Owl.nss`.
 - The debug server's `search_memory` found the values below. It also has `input_sequence`, which presses controller buttons in the game; it still cannot write memory.
 
-### The writes
+#### The writes
 
 Link's material parameters (952 bytes per material, 129 parameters) were read from the game package and searched for in memory, with child Link on screen in the Kokiri tunic.
 
@@ -402,14 +502,14 @@ So none of the copies a search can find is what the game draws from at that mome
 
 The game stayed stable: tens of thousands of writes while running, no crash, no pause, about 60 FPS afterwards. A write is one round trip, about 2 ms.
 
-### Not tested then
+#### Not tested then
 
 - Whether materials built later (a scene load, an age change, a reloaded save) pick up edited values.
 - Goron and Zora tunics, and adult Link.
 - Rewriting the texture in memory.
 - A restart: the load address moves on every launch, and there is no value to find again.
 
-## Tested builds
+### Tested builds
 
 | What | Version |
 | --- | --- |
@@ -420,7 +520,7 @@ The game stayed stable: tens of thousands of writes while running, no crash, no 
 
 The load address of `main` changes on every launch (seen: `0x80404000`, `0x8077f000`, `0x80d2b000`), so any address must be stored as an offset or found through a pointer chain.
 
-## Memory access: the GDB stub
+### Memory access: the GDB stub
 
 Read from the source of `build-457` (`src/core/debugger/`):
 
@@ -433,19 +533,19 @@ Read from the source of `build-457` (`src/core/debugger/`):
 
   The port is `gdbstub_port`, default `6543`.
 - **It listens on every network interface in build 457, with no password.** Anyone who can reach the port can read and change the game's memory. Newer source binds to this PC only unless `gdbstub_allow_network` is on.
-- **The game waits for a debugger.** With the stub on, the game is suspended at boot until a client connects and sends `c`. A bridge output would have to connect on its own as the game starts, and a player who leaves the stub on without the bridge gets a black screen.
+- **The game waits for a debugger.** With the stub on, the game is suspended at boot until a client connects and sends `c`. The bridge connects on its own as the game starts, and a player who leaves the stub on without the bridge gets a black screen.
 - **Connecting pauses the game.** Send `c` right away. One client at a time.
 - **Reads and writes** are the standard `m addr,len` and `M addr,len:hex` packets. They work while the game runs (confirmed live).
 - **Finding the module base:** `qRcmd` with `get info` lists the modules (the game's main one as `Owl.nss`) and the heap range; `get mappings` lists every mapped region.
 
-### Other ways in
+#### Other ways in
 
 - **Lichii's debug server** (`EDEN_NX2_DEBUG_SERVER=127.0.0.1:6545`, [docs](https://github.com/zortos293/Lichii/blob/main/docs/nx2/debug-mcp.md)): JSON lines over loopback TCP, with `read_memory`, `search_memory`, `screenshot` and `input_sequence`, and no pause. It **cannot write memory**, so it can help find addresses but cannot set a color.
 - **Atmosphère-style cheats** (the `dmnt` cheat VM) can write memory every frame, but a cheat file cannot take a color from another program while the game runs.
 
 The community [Cheat GUI](https://github.com/invalid8080-dotcom/Zelda-OOT-Remake-Switch-2---Cheat-GUI) reports writing this game's memory (build `E0F3CCFA`) through the emulator's debugging functionality. It is closed source, its README lists no tunic color cheat, and it was not run here. A web search found no tunic color code for the Remake.
 
-## How the Remake stores the colors
+### How the Remake stores the colors
 
 From the game package (read only; no game data is in this repo):
 
@@ -459,7 +559,7 @@ Two candidates for a live write:
 1. **A material color multiplier.** Tried in the live check: writing the white parameters changed nothing.
 2. **Rewriting the texture in memory.** Works: see [Texture memory](#texture-memory-second-live-check).
 
-## The client: `bridge/gdb_remote.py`
+### The client: `bridge/gdb_remote.py`
 
 A small GDB remote-protocol client for the stub above. The locator and [the output](#the-bridge-output-bridgelichiipy) use it. It has no dependencies (standard library only).
 
@@ -471,13 +571,13 @@ A small GDB remote-protocol client for the stub above. The locator and [the outp
 
 It is tested against a fake stub in [tools/test_gdb_remote.py](../tools/test_gdb_remote.py) (`python3 -m unittest discover -p "test_*.py"`). The fake's `get info` text is the real output recorded in the live check. The client was run against the real Lichii there; the `Owl.nss` lookup added afterwards has only run against the fake.
 
-## A mod instead?
+### A mod instead?
 
 A connection is not the missing piece: the stub already provides one, so no mod is needed to open a socket. The idea left from the research was a RomFS material or texture edit (in `load/0400486024DEC000/`) that makes the tunic albedo neutral and leaves its color to a material parameter the bridge writes over the stub.
 
 **Not needed.** Writing the textures works on the unmodified game, and material values do not color Link's tunic.
 
-## What the research changed on the test PC
+### What the research changed on the test PC
 
 - Fifth live check, 2027-01-01 (the rest of the outfit): `qt-config.ini` had `use_gdbstub` turned on and `check_for_updates` turned off, then was **restored** from `qt-config.ini.bak-2027-01-01-tp154` (left next to it). The child and adult saves were loaded and boots and tunics equipped with controller input; **nothing was saved, and no autosave happened** (every file in the save folder matches the copy made first, `Backups/tp154-lichii-saves-2027-01-01`). Texture writes were undone where the copies were still there; Lichii was then closed by stopping its process, which discards the rest.
 - Fourth live check, 2027-01-01 (outfit parts): `qt-config.ini` had `use_gdbstub` turned on and `check_for_updates` turned off, then was **restored** from `qt-config.ini.bak-2027-01-01-tp151` (left next to it). Saves were loaded with controller input and tunics equipped; nothing was saved by hand. Walking into the Temple of Time made **the game autosave over the oldest autosave** (slot 2, from 8 November 2026) and rewrite `option.sav`; both were put back from a copy made first, and every file in the save folder matched it afterwards. The copy is `Backups/tp151-lichii-saves-2027-01-01`, with the session's own autosave beside it in `…-session-autosave`. Lichii was restarted once for the restart test and closed at the end; texture writes were undone where the copies were still there.

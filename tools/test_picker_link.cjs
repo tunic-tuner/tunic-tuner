@@ -1,4 +1,4 @@
-// node tools/test_picker_link.cjs  — the picker's live panel: the app download link, and the Azahar, Project64 and RetroArch targets.
+// node tools/test_picker_link.cjs  — the picker's live panel: the app download link, and the Azahar, Project64, RetroArch and Lichii targets.
 // Runs live_ui.js (the page's "Live update" script) against a fake page and a fake fetch.
 const assert = require('assert');
 const fs = require('fs'), path = require('path'), vm = require('vm');
@@ -43,7 +43,7 @@ function page(reply, target) {
 }
 
 (async () => {
-  for (const target of ['soh', 'retroarch', 'pj64', 'azahar']) {
+  for (const target of ['soh', 'retroarch', 'pj64', 'azahar', 'lichii']) {
     const p = page(null, target);
     await p.tick(true);
     assert.strictEqual(p.els.liveStatus.textContent, 'Bridge not found (start the Tunic Bridge app)');
@@ -67,6 +67,8 @@ function page(reply, target) {
   console.log('ok: picker Project64 target');
   await retroarch();
   console.log('ok: picker RetroArch status');
+  await lichii();
+  console.log('ok: picker Lichii target');
 })().catch((e) => { console.error(e); process.exit(1); });
 
 async function pj64() {
@@ -200,4 +202,49 @@ async function retroarch() {
   p.state.reply = { bridge: true, retroarch: false };
   await p.poll();
   assert.strictEqual(status(), 'RetroArch not found (network commands on? game running?)');
+}
+
+async function lichii() {
+  assert.ok(html.includes('<option value="lichii">'));
+  assert.ok(/remake:\['lichii'\]/.test(html), 'the Remake version offers Lichii');
+  assert.ok(!/(n64|'3ds'):\[[^\]]*'lichii'/.test(html), 'only the Remake does');
+  assert.ok(!html.includes('applyNone'), 'no preview-only note left');
+  const game = (state, message) => ({ bridge: true, lichii: state === 'ready', lichii_game: state && { state, message } });
+  const p = page(game(null), 'lichii');
+  const status = () => p.els.liveStatus.textContent;
+  await p.tick(true);
+  assert.strictEqual(status(), 'Lichii is off in the bridge: set your Remake package (.nup) in its settings, then restart it');
+  assert.deepStrictEqual(p.state.posts, [], 'nothing sent with the output off');
+  p.state.reply = { bridge: true };
+  await p.poll();
+  assert.strictEqual(status(), 'This bridge has no Lichii support (update it)');
+  p.state.reply = game('unsupported', 'Not writing to the game: another game is running');
+  await p.poll();
+  assert.strictEqual(status(), 'Lichii: Not writing to the game: another game is running');
+  assert.deepStrictEqual(p.state.posts, []);
+  p.state.reply = game('waiting', 'Waiting for Lichii at 127.0.0.1:6543 (refused)');
+  await p.poll();
+  assert.strictEqual(status(), 'Lichii: not found (GDB stub on? game running?)');
+  assert.deepStrictEqual(p.state.posts, ['/colors?target=lichii'], 'the bridge keeps it until the game is there');
+  p.state.reply = game('waiting', 'Lichii connected, waiting for the game to load');
+  await p.poll();
+  assert.strictEqual(status(), 'Lichii: connected, waiting for the game to load');
+  p.state.reply = game('ready', 'Lichii connected. Listens on your network.');
+  await p.poll();
+  assert.strictEqual(status(), 'Lichii: connected.');
+  assert.strictEqual(p.els.liveStatus.className, 'ok');
+  p.state.reply = game('ready', 'Lichii connected, 3 texture copies colored. Not in memory yet, colored once worn: Goron tunic. Warning.');
+  await p.poll();
+  assert.strictEqual(status(), 'Lichii: connected. Not in memory yet, colored once worn: Goron tunic.');
+  assert.strictEqual(p.state.posts.length, 1, 'same color is not sent twice');
+
+  p.state.posts.length = 0;
+  await p.tick(false);
+  assert.deepStrictEqual(p.state.posts, ['/restore?target=lichii']);
+  await p.tick(true);
+  p.state.posts.length = 0;
+  await p.restore();
+  assert.strictEqual(p.els.liveOn.checked, false);
+  assert.deepStrictEqual(p.state.posts, ['/restore?target=lichii']);
+  assert.strictEqual(status(), "Off. Putting the game's own colors back");
 }

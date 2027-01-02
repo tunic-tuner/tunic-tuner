@@ -16,6 +16,7 @@ These pages live in the repo's [`docs/`](https://github.com/tunic-tuner/tunic-tu
 - [Ship of Harkinian](Ship-of-Harkinian.md): the PC port, over Sail
 - [Azahar (3DS)](Azahar.md): Ocarina of Time 3D, with the optional tunic mod
 - [Project64](Project64.md): Project64 4.x on Windows, through a script inside the emulator
+- [Lichii (Remake)](Lichii.md): the Switch 2 remake on PC, through Lichii's debugger stub
 
 ## Let your stream choose
 - [Twitch chat](Twitch-chat.md): sign in, `!tunic` commands, rules and settings, replies
@@ -27,5 +28,5 @@ These pages live in the repo's [`docs/`](https://github.com/tunic-tuner/tunic-tu
 - [Local development](Local-development.md): prerequisites, running from source, tests, the 3D models, security checks
 - [Testing the hosted picker](Testing-hosted.md): build the Pages site, test it over https locally
 - [Project layout](Project-layout.md): what each file and folder is
-- [Lichii research](Lichii.md): can the Remake's tunic be set live? Yes, by writing textures (GO); which texture paints which part of the outfit, and what undoes a write
+- [Lichii research notes](Lichii.md#research-notes): which texture paints which part of the Remake's outfit, and what undoes a write
 - Branching rules for changes: [AGENTS.md](../AGENTS.md). Security reports and the threat model: [SECURITY.md](../SECURITY.md)
