@@ -11,6 +11,7 @@ running game is the supported build, and nothing before a color is asked for.
 Lichii build 457's stub listens on every network interface with no password: anyone who can reach its
 port can read and change the game's memory.
 """
+import os
 import re
 import struct
 import sys
@@ -170,6 +171,9 @@ class Lichii:
 
     def _connect(self):
         self.refused = False
+        if not os.path.isfile(self.nup):      # before connecting: looking must not pause the game for nothing
+            self.refused = True
+            return self._set_state('unsupported', 'No game package (.nup) at %s' % self.nup)
         gdb = gdb_remote.GdbRemote(self.addr[0], self.addr[1], timeout=self.timeout)
         try:
             gdb.connect()                # sends `c` at once: with the stub on, the game waits for it

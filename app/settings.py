@@ -94,9 +94,8 @@ def picker_origin(value):
     return picker_check(value)[0]
 
 
-def problem(key, value, check_files=True):
-    """Why `value` is not valid for setting `key`, or None when it is. check_files=False skips looking for the
-    file a path names (a saved path whose drive is unplugged is kept)."""
+def problem(key, value):
+    """Why `value` is not valid for setting `key`, or None when it is."""
     if key == 'game_target':
         return None if value in TARGETS else 'must be "soh", "retroarch", "azahar", "pj64" or "lichii"'
     if key == 'lichii':
@@ -114,8 +113,8 @@ def problem(key, value, check_files=True):
             return None
         if not value.lower().endswith('.nup') or not os.path.isabs(value):
             return 'must be the full path of a .nup file (empty = off)'
-        if check_files and not os.path.isfile(value):
-            return 'no such file'
+        # not whether the file is there: this checks web requests, which must not probe the disk, and a saved
+        # path whose drive is unplugged stays. The Lichii output reports a missing file in its status.
         return None
     if key == 'http_port':
         return None if _port(value, 1) else 'must be a whole number from 1 to 65535'
@@ -163,7 +162,7 @@ def load(path=None):
     except (OSError, ValueError, RecursionError):
         return out
     if isinstance(data, dict):
-        out.update({k: v for k, v in data.items() if k in DEFAULTS and not problem(k, v, check_files=False)})
+        out.update({k: v for k, v in data.items() if k in DEFAULTS and not problem(k, v)})
     return out
 
 

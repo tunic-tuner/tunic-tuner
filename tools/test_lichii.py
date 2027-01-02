@@ -172,12 +172,20 @@ class Detect(Fixture):
         out.apply({'kokiri': 'c81e1e'})       # kept for when it appears
         self.assertEqual(out.status()['state'], 'waiting')
 
-    def test_package_that_cannot_be_read(self):
+    def test_package_that_is_missing_or_cannot_be_read(self):
         stub = self.stub()
-        out = self.output(stub)
-        out.nup = os.path.join(tempfile.gettempdir(), 'no-such.nup')
-        self.assertTrue(wait_for(out.connected))
-        out.apply({'kokiri': 'c81e1e'})
+        missing = os.path.join(tempfile.gettempdir(), 'no-such.nup')
+        out = Lichii('127.0.0.1', stub.port, missing, retry=0.05, timeout=2)
+        self.addCleanup(out.close)
+        self.assertTrue(wait_for(lambda: 'No game package' in out.status()['message']), out.status())
+        self.assertEqual(stub.connections, 0)
+        with self.assertRaisesRegex(NotSupported, 'No game package'):
+            out.apply({'kokiri': 'c81e1e'})
+        broken = self.output(stub)
+        with open(broken.nup, 'wb') as f:
+            f.write(b'not a package' * 20)
+        self.assertTrue(wait_for(broken.connected), broken.status())
+        broken.apply({'kokiri': 'c81e1e'})
         self.assertTrue(wait_for(lambda: stub.connections > 1))
         self.assertEqual(stub.writes, 0)
 
@@ -302,14 +310,12 @@ class Wiring(Fixture):
 class Settings(unittest.TestCase):
     def test_values(self):
         from app import settings
-        nup = os.path.abspath(__file__)[:-3] + '.nup'
-        for key, value in (('lichii', '127.0.0.1:0'), ('lichii', 'host:6543'), ('remake_nup', '')):
+        nup = os.path.abspath('not-there.nup')       # whether it exists is not a setting's business
+        for key, value in (('lichii', '127.0.0.1:0'), ('lichii', 'host:6543'), ('remake_nup', ''), ('remake_nup', nup)):
             self.assertIsNone(settings.problem(key, value), value)
         for key, value in (('lichii', '127.0.0.1'), ('lichii', 'a:70000'), ('lichii', 5), ('remake_nup', 'rel.nup'),
-                           ('remake_nup', '/x.zip'), ('remake_nup', nup), ('remake_nup', 3)):
+                           ('remake_nup', '/x.zip'), ('remake_nup', 3)):
             self.assertIsNotNone(settings.problem(key, value), value)
-        # a saved path whose file is not there right now is kept
-        self.assertIsNone(settings.problem('remake_nup', nup, check_files=False))
 
 
 if __name__ == '__main__':

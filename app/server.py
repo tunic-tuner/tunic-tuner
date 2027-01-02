@@ -206,9 +206,7 @@ def make_app_handler(core, path, active, log=None, link=None, auto=None, updates
                     raise ValueError
             except (ValueError, RecursionError):
                 return self._reply(400, {'error': 'expected a JSON object of settings'})
-            saved_now = settings.load(path)      # a path saved earlier need not exist right now (unplugged drive)
-            errors = {k: p for k, p in ((k, settings.problem(k, v, check_files=v != saved_now.get(k)))
-                                        for k, v in data.items()) if p}
+            errors = {k: p for k, p in ((k, settings.problem(k, v)) for k, v in data.items()) if p}
             if errors:
                 return self._reply(400, {'error': 'invalid settings', 'fields': errors})
             with lock:

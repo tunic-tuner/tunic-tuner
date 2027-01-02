@@ -108,6 +108,8 @@ def main():
         why = settings.problem(key, value)
         if why:
             p.error('--%s %s' % (key.replace('_', '-'), why))
+    if a.remake_nup and not os.path.isfile(a.remake_nup):
+        p.error('--remake-nup: no such file')
     svc = build_services(a.retroarch, a.azahar, a.bind, a.sail_port, a.pj64_port, channel, a.twitch_client_id, a.config_dir,
                          lichii=a.lichii, remake_nup=a.remake_nup)
     for line in svc.warnings:
