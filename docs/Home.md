@@ -27,5 +27,5 @@ These pages live in the repo's [`docs/`](https://github.com/tunic-tuner/tunic-tu
 - [Local development](Local-development.md): prerequisites, running from source, tests, the 3D models, security checks
 - [Testing the hosted picker](Testing-hosted.md): build the Pages site, test it over https locally
 - [Project layout](Project-layout.md): what each file and folder is
-- [Lichii research](Lichii.md): can the Remake's tunic be set live? Yes, by writing textures (GO), and they can be found over the GDB stub; not built yet
+- [Lichii research](Lichii.md): can the Remake's tunic be set live? Yes, by writing textures (GO); which texture paints which part of the outfit, and what undoes a write
 - Branching rules for changes: [AGENTS.md](../AGENTS.md). Security reports and the threat model: [SECURITY.md](../SECURITY.md)

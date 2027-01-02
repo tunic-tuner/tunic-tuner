@@ -1,6 +1,6 @@
 # Lichii (OoT Remake): live tunic research
 
-Can the bridge set the Remake's tunic color while the game runs in [Lichii](https://github.com/zortos293/Lichii)? This page records the research and the three live checks of 2027-01-01. The bridge now has a [`lichii` output](#the-bridge-output-bridgelichiipy); the picker does not offer it yet (see [Live update](Live-update.md)).
+Can the bridge set the Remake's tunic color while the game runs in [Lichii](https://github.com/zortos293/Lichii)? This page records the research and the four live checks of 2027-01-01. The bridge now has a [`lichii` output](#the-bridge-output-bridgelichiipy); the picker does not offer it yet (see [Live update](Live-update.md)).
 
 ## Verdict: GO by writing textures (GO-B)
 
@@ -10,10 +10,10 @@ Can the bridge set the Remake's tunic color while the game runs in [Lichii](http
 | --- | --- |
 | Can a program read and write guest memory? | **Yes**, over the GDB stub, with the game running. |
 | Recolor through material values | **No.** They are read when something is loaded, and they are not what colors Link's tunic. |
-| Recolor through texture memory | **Yes** (adult Link, Kokiri and Goron tunics). |
-| Survives a tunic swap | **Yes** for textures. |
-| Can the textures be found over the stub alone? | **Yes**, in a second or two for adult Link ([bridge/remake_locate.py](#finding-the-textures-bridgeremake_locatepy)). |
-| Still open | [Child Link, Goron and Zora](#what-a-real-lichii-output-still-needs). |
+| Recolor through texture memory | **Yes**: child and adult Link; Kokiri, Goron and Zora tunics ([outfit parts](#outfit-parts)). |
+| Survives a tunic swap, a loading zone or a save load | **Yes** on screen, but the game moves copies around: see [what invalidates a write](#what-invalidates-a-written-texture). |
+| Can the textures be found over the stub alone? | **Yes**, in a few seconds for both ages ([bridge/remake_locate.py](#finding-the-textures-bridgeremake_locatepy)). |
+| Still open | [Goron and Zora in the output, late and moved copies](#what-a-real-lichii-output-still-needs). |
 
 ## Texture memory (second live check)
 
@@ -43,7 +43,76 @@ Lichii's source agrees with the result: the stub's `M` packet calls `Memory::Wri
 
 **They can be recolored.** In the third check, solid red written into both copies of `Mt_Angin_Armor_Adult_Goron_Alb` and `Mt_Vest_Armor_Adult_Goron_Alb` showed on the next screenshot of the Equipment screen: the vest, over-tunic, skirt and hood all turned red. It held through a Goron → Kokiri → Goron swap, and writing the package's bytes back restored the tunic. The two textures are the red ones (decoded from the package).
 
-Why the second check saw nothing is **not known**. That run had three copies of the over-tunic texture, not two, and also some buffers holding only a texture's first 64 bytes, so the game may then have been drawing from something that was still being loaded. It did not happen again.
+Why the second check saw nothing was found in the fourth: [the drawn copy loads late](#the-goron-nothing-visible-puzzle).
+
+## Outfit parts
+
+Fourth live check, 2027-01-01, Lichii build 457: every texture of one tunic got a different solid color at the same time (an ASTC void-extent block, or two equal 565 endpoints for BC1 and BC3; BC3 kept its alpha), then Link was looked at on the Equipment screen (turned too) and, for the child, in the world. `parts` in [`remake_pkg.TUNIC_TEXTURES`](#which-textures-are-the-tunic) records this. "Cap" is Link's hat; "vest" is the over-tunic.
+
+| Tunic, age | Texture | Paints | Format, block | Pixels | Bytes | Other models that use it | Most copies seen at once |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Kokiri, child | `Angin_Tile_A_Alb` | sleeves, skirt, cap | BC3, 4x4 | 512² | 351,744 | adult Link, Mido, the Kokiri bed, the fairy ocarina holder, the child and adult armor items, Link's Op and Dark variants | 2 |
+| Kokiri, child | `Angin_Tile_A_Dark_Alb` | not seen (the shorts material, under the skirt) | ASTC 5x4 | 512² | 288,256 | Saria, a child's hat, the Op Link | 2 |
+| Kokiri, child | `Mt_Vest_Player_Child_Alb` | vest, the cap's front band | ASTC 10x8 | 1536² | 647,168 | a child's hat, the child armor item, the Op Link | 2 |
+| Kokiri, child | `Mt_Cloth_Parts_Player_Child_Alb` | trim: sleeve cuffs, hem fringe, collar lacing, cap edge and pattern | ASTC 8x5 | 768² | 331,776 | as above | 2 |
+| Kokiri, child | `Mt_PantsParts_Player_Child_Alb` | not seen (shorts trim) | BC1, 4x4 | 256² | 46,080 | the Op Link | 2 |
+| Kokiri, adult | `Mt_Vest_Player_Adult_Alb` | vest | ASTC 8x8 | 1536² | 790,016 | the adult armor item, the Dark Link | 2 (one at a time in a scan) |
+| Kokiri, adult | `Angin_Tile_A_Alb` | sleeves, skirt, cap | BC3 | 512² | 351,744 | see above | 2 |
+| Kokiri, adult | `Mt_Angin_Acs_Player_Adult_Alb` | trim: collar, cuffs, hem fringe, cap pattern | BC1 | 768² | 396,288 | the adult armor item, the Dark Link | 2 |
+| Goron | `Mt_Angin_Armor_Adult_Goron_Alb` | sleeves, skirt panels, cap | ASTC 8x6 | 1024² | 486,400 | the Goron armor item | 2 |
+| Goron | `Mt_Vest_Armor_Adult_Goron_Alb` | vest (with the stone plates) | ASTC 8x6 | 1536² | 1,051,136 | the Goron armor item | 2 |
+| Goron | `Mt_Inner_Armor_Adult_Goron_Alb` | undershirt sleeves and collar, leggings | ASTC 10x10 | 768² | 142,336 | none | 1 |
+| Goron | `Mt_Leater_Upper_Armor_Adult_Goron_Alb` | belt, shoulder strap, pouch | ASTC 8x6 | 768² | 264,704 | the Goron armor item | 1 |
+| Goron | `Mt_HoodAcs_Armor_Adult_Goron_Alb` | earring, buckle ring | ASTC 8x6 | 512² | 125,952 | the Goron armor item | 1 |
+| Zora | `Mt_Angin_Armor_Adult_Zora_Alb` | sleeves, skirt, cap | ASTC 8x6 | 1536² | 1,051,136 | the Zora armor item | 2 |
+| Zora | `Mt_Vest_Armor_Adult_Zora_Alb` | vest | ASTC 8x6 | 1024² | 486,400 | the Zora armor item | 2 |
+| Zora | `Mt_Angin_Acs_Armor_Adult_Zora_Alb` | trim: collar lacing, cap pattern | ASTC 10x8 | 768² | 167,936 | the Zora armor item | 2 |
+| Zora | `Mt_Inner_Armor_Adult_Zora_Alb` | not confirmed (the shirt sleeves and leggings never changed) | ASTC 10x8 | 768² | 167,936 | none | 3 addresses in all |
+| Zora | `Mt_Leater_Upper_Armor_Adult_Zora_Alb` | belt, shoulder strap, pouch | ASTC 8x8 | 768² | 200,192 | the Zora armor item | 1 |
+| Zora | `Mt_Parts_Armor_Adult_Zora_Alb` | hem ornaments | ASTC 8x6 | 512² | 125,952 | the Zora armor item | 1 |
+
+- **Where copies are:** one in the heap and one in the alias region, usually; every address seen was a multiple of 0x200. Addresses change on every launch and also while the game runs.
+- The shared list is from the model files of the package (which names the texture), not from looking at those models in the game. The child and adult cloth weave being one texture was seen: a child recolor stayed on adult Link after loading the adult save.
+
+### The Goron "nothing visible" puzzle
+
+Scanning over and over while the Goron tunic was put on:
+
+| Time after the first copies | Copies of the vest and the skirt texture |
+| --- | --- |
+| 0 s | 1 each |
+| about 4 s | 2 each, with 64-byte buffers (the first bytes of the texture, the rest not there yet: 0.1-0.2% the same) |
+| about 5.5 s on | 2 each, complete |
+
+The **later copy is the one drawn**: writing white and green into only the late copies changed Link while the early ones kept red and yellow. Zora did the same: writing every copy at first sight changed nothing on screen, and writing the copies that appeared 4 s to 20 s later turned him. So the second live check most likely wrote only copies that were not drawn. Goron's other three textures had one copy each.
+
+### What invalidates a written texture
+
+Written copies were checked with `is_current` (what was written) and on screen.
+
+| Event | Written copies | On screen |
+| --- | --- | --- |
+| Tunic swap (Kokiri, Goron, Zora and back) | Most stayed; some heap copies held something else, one because the game had **moved** it (found at a new address with the written bytes) | Color held |
+| Opening and closing the menu, walking | Second (alias) copies freed and reused | Color held |
+| Loading zone (Castle Town to the Temple of Time) | The heap copies of four child textures stayed; the cloth weave and all the alias copies had gone | Color held |
+| Loading a save, child to adult | The five child heap copies stayed | Color held, on adult Link's shared weave too |
+| Title screen, then loading a save | The copies still held what was written; moved copies too | Color held (the cap kept a test color) |
+| Lichii restart | Everything new | The game's own colors |
+
+Not checked: a switch from an adult save back to a child save with writes in place.
+
+#### The rule for the output
+
+1. **After a tunic appears, keep looking** until the set of copies stays the same for about 8 s, writing each new copy. The late one is the visible one.
+2. **Before each write**, check the copy holds what it should (the output does).
+3. **When a check fails, search for the last written bytes as well as the originals.** A moved copy carries them, and a search for the originals never finds it.
+4. **Keep rescanning** while a color is on: loads bring new copies.
+5. **After a restart**, forget every address and write again.
+6. Restore only reaches copies it can find. A moved or freed one keeps its color until the game loads it again; restarting Lichii always clears it.
+
+### Checked live: Goron and Zora
+
+[`remake_recolor`](#recoloring-the-textures-bridgeremake_recolorpy) on the `colored` textures, written to every copy once the set was steady: Goron in `2860c8` and `1e691b` (the red cloth turned blue and green; the tan flame trim and stone plates stayed), Zora in `c81e1e` and `8020c0` (cloth, vest and trim turned red and purple; belt, leggings and ornaments stayed). Both were restored.
 
 ## Material values (rebuild test)
 
@@ -80,14 +149,14 @@ Writing during the load itself was tried, but one search of memory takes too lon
 - `/restore`, and stopping the output, brought the green back.
 - The first color took 5.4 s (reading the package, searching memory, writing); later changes about **3 s**, because each of the three textures had two copies (about 3 MB at 1 MB/s).
 - The frame rate dipped while a color was being written (a frame of 48 ms was seen; about 50 FPS otherwise). A hype train rainbow writes all the time, so expect the dip to last as long as the train.
-- Not checked live: child Link, a change of area, Goron or Zora worn.
+- Checked later (fourth check): **child Link** (2860c8, c81e1e, 8020c0 showed on him with the weave kept, restore brought the green back; first color 8.7 s, later changes 2.6-2.9 s, one copy of each of his five textures).
 
 ## What a real `lichii` output still needs
 
-1. **Child Link.** His tunic textures have not been seen in memory: no child save was available (see [the measurements](#measured-live)). The output looks for them, untested against the game.
-2. **A recolor that keeps detail.** [Done](#recoloring-the-textures-bridgeremake_recolorpy) for all three tunics, and [seen in the running game](#checked-live) for the Kokiri one, from the textures [`bridge/remake_pkg.py`](#reading-the-textures-bridgeremake_pkgpy) reads from the player's own game package (the bridge cannot ship them).
-3. **Speed.** The Kokiri set is about 1.5 MB per copy and writes run at about 1.1 MB/s; with two copies a change takes about 3 s. Larger or pipelined write packets are untried.
-4. **Also open:** the Goron and Zora tunics in the output (it writes only the Kokiri one; their recolor has only been checked on the package's textures), and whether a save load or a restart keeps written textures (expect to write again after either).
+1. **Wait for late copies.** When a tunic is put on, the copy the game draws can appear seconds after the first one ([rule](#the-rule-for-the-output)). The output writes what it has found and looks again only every 15 s.
+2. **Follow moved copies.** A copy that is no longer what was written may have moved; search for the last written bytes as well as the originals.
+3. **Goron and Zora** tunics in the output (it writes only the Kokiri one). Their recolor [works in the running game](#checked-live-goron-and-zora).
+4. **Speed.** The Kokiri set is about 1.5 MB per copy and writes run at about 1.1 MB/s; with two copies a change takes about 3 s. Larger or pipelined write packets are untried.
 
 ## Reading the textures: `bridge/remake_pkg.py`
 
@@ -136,7 +205,7 @@ vest.mips                                      # per level: offset, size, width,
 
 - `Angin_Tile_A_Alb` is the cloth weave of both child and adult Link, so recoloring it changes both.
 - Goron and Zora are adult armor models. A recolor rewrites only their "yes" textures: the Goron's red cloth (`Angin`, `Vest`) and the Zora's blue (`Angin`, `Vest`, `Angin_Acs`). The rest are the undershirt, leather, metal and ornaments, which keep their colors like Link's belts and white undershirt do.
-- Only adult Link's Kokiri and Goron textures have been seen in memory ([live check](#texture-memory-second-live-check), [locator](#measured-live)). Child Link's and Zora's have not.
+- All of them have been seen in memory ([outfit parts](#outfit-parts)). `parts` in `TunicTexture` names what each paints.
 
 ## Finding the textures: `bridge/remake_locate.py`
 
@@ -167,8 +236,12 @@ The game had **9.2 GB** of writable memory mapped (7.2 GB heap, 2.0 GB alias), a
 | Set | Stride | Samples | Time, measured |
 | --- | --- | --- | --- |
 | Kokiri, adult (3 textures) | 271 KB | about 35,000 | 0.4-1.4 s |
-| Goron, adult (5) | 80 KB | about 120,000 | 1.2-2.5 s (4.1 s once) |
-| Kokiri, child (5) | 14 KB, because of `Mt_PantsParts_Player_Child_Alb` | about 660,000 | 6.4-17.9 s |
+| Goron, adult (5) | 80 KB | about 120,000 | 1.2-2.5 s (4.1 s once, 25.7 s once while the tunic was loading) |
+| Zora, adult (6) | 82 KB | about 118,000 | 1.2-1.4 s |
+| Kokiri, child (5), one pass | 14 KB, because of `Mt_PantsParts_Player_Child_Alb` | about 660,000 | 6.4-50 s |
+| Kokiri, child (5), now: 4 textures, then the flat one near them | 244 KB, then 14 KB over 32 MB around each copy | about 40,000 + 16,000 | 3.1 s + 0.15 s |
+
+A texture that needs a step below `FLAT_STRIDE` (64 KB) is searched only within `NEAR` (32 MB) of copies of the others (the child's were within 9 MB), and everywhere only if that finds nothing. `locate(..., near=[addresses])` takes the anchors from the caller, which is how the output uses it.
 
 Client on Windows (Python 3.14), Lichii build 457, the game running.
 
@@ -183,7 +256,7 @@ Client on Windows (Python 3.14), Lichii build 457, the game running.
 ### Measured live
 
 - Adult Link: every Kokiri texture found, then, after equipping the Goron tunic, every Goron texture.
-- **Child Link: untested.** A save that looked like child Link (Hall of Fallen Foes) turned out to be adult Link: its Equipment screen shows the adult model. No child textures of any kind were in memory, including his skin and face, which fits. The only ways to get a child would have written to the player's saves.
+- **Child Link** (fourth check, on a child save the player prepared): all five textures found, two copies each. A save that looked like child Link earlier (Hall of Fallen Foes) is in fact adult Link.
 - `Angin_Tile_A_Alb` is shared, so it is found for the child set too.
 
 Tests: [tools/test_remake_locate.py](../tools/test_remake_locate.py), against a fake stub with a made-up memory map.
@@ -258,7 +331,7 @@ Local only: every mip level of the `colored` textures, recolored (Goron in `2860
 
 - The moved Goron pixels are where red cloth meets the tan trim or the stone: one block's two colors blend across the edge, so changing the red end shifts the pixels between.
 - No block became flat.
-- The Zora textures have not been seen in the running game, and neither tunic's recolor has been written into it.
+- Both recolors were later [written into the running game](#checked-live-goron-and-zora).
 
 ## First live check: material values
 
@@ -365,6 +438,8 @@ A connection is not the missing piece: the stub already provides one, so no mod 
 
 ## What the research changed on the test PC
 
+- Fourth live check, 2027-01-01 (outfit parts): `qt-config.ini` had `use_gdbstub` turned on and `check_for_updates` turned off, then was **restored** from `qt-config.ini.bak-2027-01-01-tp151` (left next to it). Saves were loaded with controller input and tunics equipped; nothing was saved by hand. Walking into the Temple of Time made **the game autosave over the oldest autosave** (slot 2, from 8 November 2026) and rewrite `option.sav`; both were put back from a copy made first, and every file in the save folder matched it afterwards. The copy is `Backups/tp151-lichii-saves-2027-01-01`, with the session's own autosave beside it in `…-session-autosave`. Lichii was restarted once for the restart test and closed at the end; texture writes were undone where the copies were still there.
+- Seen once and not explained: after texture writes, a reload to the title screen drew the Continue button's highlight as stripes. It was normal after the restart.
 - The output's live check, 2027-01-01: `qt-config.ini` had `use_gdbstub` turned on and `check_for_updates` turned off, then was **restored** from `qt-config.ini.bak-2027-01-01-tp148` (left next to it). Nothing was saved by hand; Lichii was closed afterwards and all memory writes had been undone. The game's `account.sav` was rewritten while it ran.
 
 - `qt-config.ini`: `use_gdbstub` turned on and `check_for_updates` turned off during testing. **Restored** from the copy made first, `qt-config.ini.bak-2026-12-31-tp138`, which is still next to it.
