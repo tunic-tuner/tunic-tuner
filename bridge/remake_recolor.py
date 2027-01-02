@@ -8,6 +8,9 @@ are independent, so the block-linear layout in memory does not matter.
     plan = prepare(data, 'astc')      # parse once per texture
     new = plan.recolor('1e691b')      # then once per color change
 
+The textures come from remake_pkg (its Texture.data and .format). Give it only those of the Kokiri
+tunic: Link's other textures hold greenish khaki too (the adult's white undershirt would turn red).
+
 Endpoints that are not tunic green (skin, leather, metal, the reserved zero padding) keep their bytes.
 """
 
@@ -26,8 +29,8 @@ VOID = 0x1fc
 
 def format_name(fmt):
     """'astc', 'bc1' or 'bc3' from such a name or a BNTX format code (0x1a06, 0x1c06, 0x3406, ...)."""
-    if fmt in (ASTC, BC1, BC3):
-        return fmt
+    if isinstance(fmt, str) and fmt.lower() in (ASTC, BC1, BC3):
+        return fmt.lower()
     if isinstance(fmt, int):
         kind = fmt >> 8
         if kind in (0x1a, 0x1c):
@@ -667,16 +670,6 @@ def _rgb565(v):
 def _pack565(c):
     r, g, b = c
     return (r * 31 + 127) // 255 << 11 | (g * 63 + 127) // 255 << 5 | (b * 31 + 127) // 255
-
-
-# The albedo textures of the materials the picker tints (TUNIC_MATS_REMAKE in app3d.js). Link's other
-# textures hold greenish khaki too (the adult's white undershirt), so only these are recolored.
-# Angin_Tile_A_Alb is also Mido's and a Kokiri bed's, which change with it.
-TUNIC_TEXTURES = {
-    'child': ('Mt_Vest_Player_Child_Alb', 'Mt_Cloth_Parts_Player_Child_Alb', 'Angin_Tile_A_Alb',
-              'Angin_Tile_A_Dark_Alb', 'Mt_PantsParts_Player_Child_Alb'),
-    'adult': ('Mt_Vest_Player_Adult_Alb', 'Angin_Tile_A_Alb', 'Mt_Angin_Acs_Player_Adult_Alb'),
-}
 
 
 def prepare(data, fmt):

@@ -9,7 +9,7 @@ import subprocess
 import unittest
 from pathlib import Path
 
-from bridge import remake_recolor as rr
+from bridge import remake_pkg, remake_recolor as rr
 
 ROOT = Path(__file__).resolve().parent.parent
 DECODE = """const astc = require(process.argv[1]); const chunks = [];
@@ -303,6 +303,12 @@ class InputTests(unittest.TestCase):
                 rr.format_name(bad)
         with self.assertRaises(ValueError):
             rr.prepare(bytes(9), 'bc1')
+
+    def test_takes_the_package_readers_format_names(self):
+        for tunic in (('kokiri', 'child'), ('kokiri', 'adult')):
+            self.assertTrue(remake_pkg.TUNIC_TEXTURES[tunic])
+        names = {f[0] for f in remake_pkg._FORMATS.values()} - {'BC7'}  # no tunic texture is BC7
+        self.assertEqual({rr.format_name(n) for n in names}, {'astc', 'bc1', 'bc3'})
 
     def test_tint_matches_the_picker(self):
         # TINT_REMAKE and tintRemake in app3d.js
