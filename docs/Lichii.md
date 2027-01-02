@@ -1,6 +1,6 @@
 # Lichii (OoT Remake): live tunic research
 
-Can the bridge set the Remake's tunic color while the game runs in [Lichii](https://github.com/zortos293/Lichii)? This page records the research and the three live checks of 2027-01-01. There is no Lichii output yet: the Remake is still preview only (see [Live update](Live-update.md)).
+Can the bridge set the Remake's tunic color while the game runs in [Lichii](https://github.com/zortos293/Lichii)? This page records the research and the three live checks of 2027-01-01. The bridge now has a [`lichii` output](#the-bridge-output-bridgelichiipy); the picker does not offer it yet (see [Live update](Live-update.md)).
 
 ## Verdict: GO by writing textures (GO-B)
 
@@ -13,7 +13,7 @@ Can the bridge set the Remake's tunic color while the game runs in [Lichii](http
 | Recolor through texture memory | **Yes** (adult Link, Kokiri and Goron tunics). |
 | Survives a tunic swap | **Yes** for textures. |
 | Can the textures be found over the stub alone? | **Yes**, in a second or two for adult Link ([bridge/remake_locate.py](#finding-the-textures-bridgeremake_locatepy)). |
-| Still to solve before building `lichii` | [A recolor that keeps detail, and child Link](#what-a-real-lichii-output-still-needs). |
+| Still open | [Child Link, Goron and Zora](#what-a-real-lichii-output-still-needs). |
 
 ## Texture memory (second live check)
 
@@ -59,16 +59,39 @@ After the values were restored the road stayed red, and loading the same save ag
 
 Writing during the load itself was tried, but one search of memory takes too long to catch it, so that is untested.
 
+## The bridge output: `bridge/lichii.py`
+
+`--remake-nup <your game.nup>` on [tools/live_bridge.py](../tools/live_bridge.py) (the app: the same-named setting) turns it on; `--lichii host:port` (default `127.0.0.1:6543`, port 0 = off) says where the stub is. Send colors to `/colors?target=lichii`, put the game's own back with `/restore?target=lichii`. Chat, channel points, tips and the hype train reach it like the other games.
+
+- **The Lichii stub has no password and listens on your whole network** (build 457): only use it on a network you trust. With the stub on, the game waits at boot until the bridge connects.
+- **Only the supported game and build are written** (title `0400486024DEC000`, build id `E0F3CCFA…`, read from the module's note in memory). Anything else is refused, with the reason in `/status` (`lichii_game`).
+- **Only the Kokiri tunic.** A request with no Kokiri color is refused.
+- **Latest color wins.** One thread does the writing; colors that arrive during a write are merged, never queued.
+- **Restore** writes the package's bytes back, also when the bridge is stopped. A bridge that is killed cannot; restarting the game does.
+- **Copies loaded later** (a new area) are found by searching again every 15 s, and at once when a known copy has gone.
+- **Shared texture:** `Angin_Tile_A_Alb` is also Mido's, a Kokiri bed's and other Link variants', so they change color too.
+- A texture already recolored by an earlier, killed bridge is not recognized; restart the game.
+
+### Checked live
+
+2027-01-01, Lichii build 457, adult Link in the Kokiri tunic, the bridge run on Windows (Python 3.14):
+
+- Connected and accepted the build. Red, blue, white and purple showed on Link with the weave kept; 100 colors sent in 8 s ended on the last one.
+- `/restore`, and stopping the output, brought the green back.
+- The first color took 5.4 s (reading the package, searching memory, writing); later changes about **3 s**, because each of the three textures had two copies (about 3 MB at 1 MB/s).
+- The frame rate dipped while a color was being written (a frame of 48 ms was seen; about 50 FPS otherwise). A hype train rainbow writes all the time, so expect the dip to last as long as the train.
+- Not checked live: child Link, a change of area, Goron or Zora worn.
+
 ## What a real `lichii` output still needs
 
-1. **Child Link.** His tunic textures have not been seen in memory: no child save was available (see [the measurements](#measured-live)).
-2. **A recolor that keeps detail.** [Done](#recoloring-the-textures-bridgeremake_recolorpy) for the Kokiri tunic, from the textures [`bridge/remake_pkg.py`](#reading-the-textures-bridgeremake_pkgpy) reads from the player's own game package (the bridge cannot ship them). Still needed: seeing the result in the running game.
-3. **Size and time.** The Kokiri set (vest, cloth tile, trim) is about 1.5 MB; writes ran at about 1.1 MB/s, so about 1.4 s per color change, plus about 0.3 s to compute it.
+1. **Child Link.** His tunic textures have not been seen in memory: no child save was available (see [the measurements](#measured-live)). The output looks for them, untested against the game.
+2. **A recolor that keeps detail.** [Done](#recoloring-the-textures-bridgeremake_recolorpy) and [seen in the running game](#checked-live) for the Kokiri tunic, from the textures [`bridge/remake_pkg.py`](#reading-the-textures-bridgeremake_pkgpy) reads from the player's own game package (the bridge cannot ship them).
+3. **Speed.** The Kokiri set is about 1.5 MB per copy and writes run at about 1.1 MB/s; with two copies a change takes about 3 s. Larger or pipelined write packets are untried.
 4. **Also open:** Zora, a recolor for the Goron tunic (the recolorer only takes green), and whether a save load or a restart keeps written textures (expect to write again after either).
 
 ## Reading the textures: `bridge/remake_pkg.py`
 
-Reads Link's tunic albedo textures from the player's own game package (`.nup`), as the bytes the game keeps in memory: block-linear, all mip levels. Those bytes are both what to search memory for and the source of a recolor. Only [the locator](#finding-the-textures-bridgeremake_locatepy) uses it; no output does yet.
+Reads Link's tunic albedo textures from the player's own game package (`.nup`), as the bytes the game keeps in memory: block-linear, all mip levels. Those bytes are both what to search memory for and the source of a recolor. [The locator](#finding-the-textures-bridgeremake_locatepy) and [the output](#the-bridge-output-bridgelichiipy) use it.
 
 ```python
 from bridge import remake_pkg
@@ -117,7 +140,7 @@ vest.mips                                      # per level: offset, size, width,
 
 ## Finding the textures: `bridge/remake_locate.py`
 
-Finds every in-memory copy of the tunic textures using only the GDB stub. It writes nothing. Nothing in the bridge uses it yet.
+Finds every in-memory copy of the tunic textures using only the GDB stub. It writes nothing. [The output](#the-bridge-output-bridgelichiipy) uses it.
 
 ```python
 from bridge import gdb_remote, remake_locate, remake_pkg
@@ -167,7 +190,7 @@ Tests: [tools/test_remake_locate.py](../tools/test_remake_locate.py), against a 
 
 ## Recoloring the textures: `bridge/remake_recolor.py`
 
-Nothing is decoded to pixels and encoded again. Each 16-byte block (8 for BC1) keeps its layout and its per-pixel weights, which hold the weave and stitching; only its **endpoint colors** are rewritten with the picker's Remake tint (`TINT_REMAKE`: the same green test, brightness curve and wool muting). Output has the input's size, blocks are independent (the block-linear order in memory does not matter) and it needs only Python's standard library. Nothing calls it yet.
+Nothing is decoded to pixels and encoded again. Each 16-byte block (8 for BC1) keeps its layout and its per-pixel weights, which hold the weave and stitching; only its **endpoint colors** are rewritten with the picker's Remake tint (`TINT_REMAKE`: the same green test, brightness curve and wool muting). Output has the input's size, blocks are independent (the block-linear order in memory does not matter) and it needs only Python's standard library. [The output](#the-bridge-output-bridgelichiipy) calls it.
 
 ```python
 from bridge import remake_recolor as rr
@@ -207,7 +230,7 @@ Local only, 2027-01-01: the textures were read from the package, recolored (`c81
 
 About 0.3 s of computing per color change for the adult and 0.4 s for the child, before writing. Of the adult vest's 49,376 blocks, 49,156 were recolored and 220 were zero padding; 334 had their weights mirrored.
 
-The recolored textures have **not** been written into a running game yet.
+The recolored textures were later written into the running game by [the output](#checked-live).
 
 ## First live check: material values
 
@@ -296,7 +319,7 @@ Two candidates for a live write:
 
 ## The client: `bridge/gdb_remote.py`
 
-A small GDB remote-protocol client for the stub above. Only the locator uses it; nothing in the running bridge, the CLI or the picker does. It was written as groundwork for a `lichii` output. It has no dependencies (standard library only).
+A small GDB remote-protocol client for the stub above. The locator and [the output](#the-bridge-output-bridgelichiipy) use it. It has no dependencies (standard library only).
 
 - **Connect and resume:** `GdbRemote(host, port, timeout).connect()` asks `qSupported`, switches to no-ack mode when the stub offers `QStartNoAckMode` (build 457 does), then sends `c` at once, because connecting pauses the game. `resume=False` leaves it paused.
 - **Memory:** `read_memory(addr, n)` and `write_memory(addr, data)` split into `m` / `M` packets (up to 2048 bytes each, within the stub's `PacketSize`; `chunk=` overrides). They do not stop the game. Lichii does not limit the size of a read reply; 64 KB per `m` was the fastest measured (29 MB/s, against 16 MB/s at 2 KB). `read_many(addresses, size)` pipelines many small reads and gives `None` for an unmapped one. `stop_for_write=True` sends an interrupt (0x03) before a write and `c` after it, for a stub that needs the game stopped.
@@ -313,6 +336,8 @@ A connection is not the missing piece: the stub already provides one, so no mod 
 **Not needed.** Writing the textures works on the unmodified game, and material values do not color Link's tunic.
 
 ## What the research changed on the test PC
+
+- The output's live check, 2027-01-01: `qt-config.ini` had `use_gdbstub` turned on and `check_for_updates` turned off, then was **restored** from `qt-config.ini.bak-2027-01-01-tp148` (left next to it). Nothing was saved by hand; Lichii was closed afterwards and all memory writes had been undone. The game's `account.sav` was rewritten while it ran.
 
 - `qt-config.ini`: `use_gdbstub` turned on and `check_for_updates` turned off during testing. **Restored** from the copy made first, `qt-config.ini.bak-2026-12-31-tp138`, which is still next to it.
 - **Lichii was updated by accident** (build 457 to 2026.12.6): an automated Enter keypress most likely accepted an update prompt the screenshot did not show. It was **rolled back** from the updater's `.update-backup`, and the restored files match that backup byte for byte. The backup folder is still in the Lichii folder, and a copy of the updated build is in `%TEMP%\tp138\updated-2026.12.6`.
