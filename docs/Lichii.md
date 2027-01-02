@@ -13,7 +13,7 @@ Can the bridge set the Remake's tunic color while the game runs in [Lichii](http
 | Recolor through texture memory | **Yes**: child and adult Link; Kokiri, Goron and Zora tunics ([outfit parts](#outfit-parts)). |
 | Survives a tunic swap, a loading zone or a save load | **Yes** on screen, but the game moves copies around: see [what invalidates a write](#what-invalidates-a-written-texture). |
 | Can the textures be found over the stub alone? | **Yes**, in a few seconds for both ages ([bridge/remake_locate.py](#finding-the-textures-bridgeremake_locatepy)). |
-| Still open | [Goron and Zora in the output, late and moved copies](#what-a-real-lichii-output-still-needs). |
+| Still open | [Write speed, and a live check of the output's rescan rule](#what-a-real-lichii-output-still-needs). |
 
 ## Texture memory (second live check)
 
@@ -134,14 +134,30 @@ Writing during the load itself was tried, but one search of memory takes too lon
 
 - **The Lichii stub has no password and listens on your whole network** (build 457): only use it on a network you trust. With the stub on, the game waits at boot until the bridge connects.
 - **Only the supported game and build are written** (title `0400486024DEC000`, build id `E0F3CCFA…`, read from the module's note in memory). Anything else is refused, with the reason in `/status` (`lichii_game`).
-- **Only the Kokiri tunic.** A request with no Kokiri color is refused.
+- **All three tunics,** each with its own color: Kokiri (child and adult), Goron and Zora (adult; the game has no child version). Only the [`colored` textures](#which-textures-are-the-tunic) are written. A color for one tunic leaves the others as they are.
 - **Latest color wins.** One thread does the writing; colors that arrive during a write are merged, never queued.
-- **Restore** writes the package's bytes back, also when the bridge is stopped. A bridge that is killed cannot; restarting the game does.
-- **Copies loaded later** (a new area) are found by searching again every 15 s, and at once when a known copy has gone.
+- **A tunic not worn yet** has no copies in memory. `/status` says so ("Not in memory yet, colored once worn: Goron tunic"), and the color is written when a later search finds it.
+- **Restore** writes the package's bytes back, also when the bridge is stopped, searching first for copies the game has moved. A bridge that is killed cannot; restarting the game does. A copy the search cannot find keeps its color until the game loads it again.
+
+It follows [the rule](#the-rule-for-the-output):
+
+| When | What it does |
+| --- | --- |
+| A search finds a copy | The whole texture was compared (the [locator](#finding-the-textures-bridgeremake_locatepy)); only such copies are ever written, so a buffer still filling is not. |
+| Just before each write | Compares 4 pieces of that copy, taken where the recolor differs from the original. |
+| Every 2 s while a color is on | Compares all known copies the same way. |
+| A check fails | Searches at once, for the originals **and** for what that copy had been written with (a moved copy carries it). |
+| A search finds new copies | Searches again every 2 s until none appear for 8 s (the drawn copy can load seconds after the first). |
+| Otherwise | Searches every 15 s (new areas, a tunic or age seen for the first time). |
+| The connection drops or Lichii restarts | Searches again after reconnecting and writes the colors wanted now. |
+
+A search takes a few seconds and colors wait for it, so just after a tunic appears a color change can be late.
 - **Shared texture:** `Angin_Tile_A_Alb` is also Mido's, a Kokiri bed's and other Link variants', so they change color too.
 - A texture already recolored by an earlier, killed bridge is not recognized; restart the game.
 
 ### Checked live
+
+Of the first version (Kokiri only; the rule above is newer).
 
 2027-01-01, Lichii build 457, adult Link in the Kokiri tunic, the bridge run on Windows (Python 3.14):
 
@@ -153,10 +169,8 @@ Writing during the load itself was tried, but one search of memory takes too lon
 
 ## What a real `lichii` output still needs
 
-1. **Wait for late copies.** When a tunic is put on, the copy the game draws can appear seconds after the first one ([rule](#the-rule-for-the-output)). The output writes what it has found and looks again only every 15 s.
-2. **Follow moved copies.** A copy that is no longer what was written may have moved; search for the last written bytes as well as the originals.
-3. **Goron and Zora** tunics in the output (it writes only the Kokiri one). Their recolor [works in the running game](#checked-live-goron-and-zora).
-4. **Speed.** The Kokiri set is about 1.5 MB per copy and writes run at about 1.1 MB/s; with two copies a change takes about 3 s. Larger or pipelined write packets are untried.
+1. **A live check of the [rescan rule](#the-bridge-output-bridgelichiipy) and of Goron and Zora.** The recolors were [checked in the game](#checked-live-goron-and-zora) with a script; the output's own searching and rewriting has only run against a fake stub.
+2. **Speed.** The Kokiri set is about 1.5 MB per copy and writes run at about 1.1 MB/s; with two copies a change takes about 3 s. Goron and Zora add about 1.5 and 1.7 MB per copy when they are in memory. Larger or pipelined write packets are untried.
 
 ## Reading the textures: `bridge/remake_pkg.py`
 
@@ -263,7 +277,7 @@ Tests: [tools/test_remake_locate.py](../tools/test_remake_locate.py), against a 
 
 ## Recoloring the textures: `bridge/remake_recolor.py`
 
-Nothing is decoded to pixels and encoded again. Each 16-byte block (8 for BC1) keeps its layout and its per-pixel weights, which hold the weave and stitching; only its **endpoint colors** are rewritten with the picker's Remake tint (`TINT_REMAKE`: its brightness curve and wool muting, and for the Kokiri tunic its green test). Output has the input's size, blocks are independent (the block-linear order in memory does not matter) and it needs only Python's standard library. [The output](#the-bridge-output-bridgelichiipy) calls it, for the Kokiri tunic.
+Nothing is decoded to pixels and encoded again. Each 16-byte block (8 for BC1) keeps its layout and its per-pixel weights, which hold the weave and stitching; only its **endpoint colors** are rewritten with the picker's Remake tint (`TINT_REMAKE`: its brightness curve and wool muting, and for the Kokiri tunic its green test). Output has the input's size, blocks are independent (the block-linear order in memory does not matter) and it needs only Python's standard library. [The output](#the-bridge-output-bridgelichiipy) calls it for all three tunics.
 
 ```python
 from bridge import remake_recolor as rr
