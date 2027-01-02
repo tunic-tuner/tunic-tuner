@@ -77,7 +77,7 @@ def red(r, g, b):
 
 
 def blue(r, g, b):
-    """Like green(), for the Zora tunic: hue about 195..255 degrees and a saturation of at least 0.2
+    """Like green(), for the Zora tunic: hue about 195..265 degrees and a saturation of at least 0.2
     (its carved vest is grayish in places)."""
     low = r if r < g else g
     if b < r or b < g or b == low:
