@@ -56,8 +56,8 @@ Writing during the load itself was tried, but one search of memory takes too lon
 ## What a real `lichii` output still needs
 
 1. **Finding the textures without the debug server.** The searches here used Lichii's debug server, which needs an environment variable at launch. The GDB stub has no search command, so the bridge would have to scan the heap with `m` reads (speed not measured) or find a pointer chain (none known). Each launch moves things.
-2. **A recolor that keeps detail.** A solid block loses the painted stitching and shading. Keeping it needs the tunic's original textures from the player's own game package (the bridge cannot ship them; [`bridge/remake_pkg.py`](#reading-the-textures-bridgeremake_pkgpy) reads them), a recolor of the green like the picker's `TINT_REMAKE`, and re-encoding to ASTC and BC3/BC1. An encoder is not in the repo. Untested idea: rewriting only each block's two endpoint colors, which is easy for BC1/BC3 and harder for ASTC.
-3. **Size and time.** The Kokiri set (vest, cloth tile, trim) is about 1.5 MB; writes ran at about 1.1 MB/s, so about 1.4 s per color change.
+2. **A recolor that keeps detail.** [Done](#recoloring-the-textures-bridgeremake_recolorpy) for the Kokiri tunic, from the textures [`bridge/remake_pkg.py`](#reading-the-textures-bridgeremake_pkgpy) reads from the player's own game package (the bridge cannot ship them). Still needed: seeing the result in the running game.
+3. **Size and time.** The Kokiri set (vest, cloth tile, trim) is about 1.5 MB; writes ran at about 1.1 MB/s, so about 1.4 s per color change, plus about 0.3 s to compute it.
 4. **Also open:** child Link, Zora, the rest of Goron, whether a save load or a restart keeps written textures (expect to write again after either).
 
 ## Reading the textures: `bridge/remake_pkg.py`
@@ -108,6 +108,50 @@ vest.mips                                      # per level: offset, size, width,
 - `Angin_Tile_A_Alb` is the cloth weave of both child and adult Link, so recoloring it changes both.
 - Goron and Zora are adult armor models. Their other textures are leather, linen and ornaments in other colors; whether to recolor them is the recolor's choice.
 - Only the textures in [the live check](#texture-memory-second-live-check) have been seen in memory. Child Link's and Zora's have not.
+
+## Recoloring the textures: `bridge/remake_recolor.py`
+
+Nothing is decoded to pixels and encoded again. Each 16-byte block (8 for BC1) keeps its layout and its per-pixel weights, which hold the weave and stitching; only its **endpoint colors** are rewritten with the picker's Remake tint (`TINT_REMAKE`: the same green test, brightness curve and wool muting). Output has the input's size, blocks are independent (the block-linear order in memory does not matter) and it needs only Python's standard library. Nothing calls it yet.
+
+```python
+from bridge import remake_recolor as rr
+plan = rr.prepare(vest.data, vest.format)   # 'ASTC', 'BC1', 'BC3' or the BNTX format code; once per texture
+new = plan.recolor('1e691b')      # once per color change; plan.stats counts the blocks
+```
+
+| Format | What is rewritten |
+| --- | --- |
+| BC1 | The two 565 colors. Their order chooses the palette, so if the tint reverses it they are swapped back and the 2-bit picks remapped. |
+| BC3 | The same in the color half; the alpha half is untouched. |
+| ASTC, any 2D block size | The endpoint colors, parsed per the [Khronos spec](https://registry.khronos.org/DataFormat/specs/1.3/dataformat.1.3.html#ASTC) and re-quantized to the block's own range (color modes 6, 8, 9, 10, 12 and 13, 1-4 partitions, dual plane). Void-extent blocks are recolored directly. Alpha is kept. |
+
+- **Order of the two ends (ASTC).** Several color modes can only say "the second end is brighter" (the other order means something else). If the tint reverses that, every weight in the block is replaced by 64 minus itself and the ends are swapped, which decodes the same. With several partitions one may still not fit: its two ends are pulled together.
+- **Fallbacks, counted in `stats`.** A block whose recolored ends still miss badly (for example green and brown at once in mode 6) becomes one color, the average (`flat`). Gray modes (0, 1, 4, 5) are never tunic green and are left as they are. Reserved or HDR blocks are left as they are (`unreadable`); in the real textures every one of these is all zeros, the padding of the memory layout.
+- **Which textures.** Only the albedo textures of the materials the picker tints: the Kokiri rows of [`remake_pkg.TUNIC_TEXTURES`](#which-textures-are-the-tunic). Others contain khaki that the green test also takes: the adult's white undershirt (`Mt_Inner_Player_Adult_Alb`) would turn red.
+- **Shared textures.** `Angin_Tile_A_Alb` (sleeves, skirt, hat) is a plain tiling weave, but the package's models also use it for **Mido** (`Npc_Kokiri_MC_Mido`), a Kokiri **bed** (`Obj_Kokiri_Bed_A_01`) and the Op/Dark variants of Link. Writing it recolors those too.
+- **Goron and Zora tunics are not covered.** The test is for green; their armor textures are red and blue and would need their own test.
+
+### Checked on the real textures
+
+Local only, 2027-01-01: the textures were read from the package, recolored (`c81e1e`, `2860c8`, `e8e8e8`, `399c21`), and decoded next to the originals with `tools/astc.cjs` and a BC decoder. Compared with the picker's tint applied to each pixel of the decoded original:
+
+- Mean difference 0.6-2.4 of 255 per channel; at most 0.02% of the green pixels were off by more than 24.
+- Light and dark keep their places (brightness correlation 0.94-0.998; one low-contrast BC1 trim texture in red: 0.86).
+- Alpha changed by 5 of 255 at most, in a few dozen pixels (mirrored weights round differently).
+- No block became flat; none failed to decode.
+
+| Texture (Kokiri tunic) | Format | Size, bytes | Parse once | Each color change |
+| --- | --- | --- | --- | --- |
+| `Mt_Vest_Player_Adult_Alb` | ASTC 8x8 | 790,016 | 0.25 s | 0.3 s |
+| `Angin_Tile_A_Alb` | BC3 | 351,744 | 0.01 s | 0.01 s |
+| `Mt_Angin_Acs_Player_Adult_Alb` | BC1 | 396,288 | 0.02 s | 0.01 s |
+| `Mt_Vest_Player_Child_Alb` | ASTC 10x8 | 647,168 | 0.2 s | 0.2 s |
+| `Mt_Cloth_Parts_Player_Child_Alb` | ASTC 8x5 | 331,776 | 0.08 s | 0.14 s |
+| `Angin_Tile_A_Dark_Alb`, `Mt_PantsParts_Player_Child_Alb` | ASTC 5x4, BC1 | 288,256, 46,080 | small | small |
+
+About 0.3 s of computing per color change for the adult and 0.4 s for the child, before writing. Of the adult vest's 49,376 blocks, 49,156 were recolored and 220 were zero padding; 334 had their weights mirrored.
+
+The recolored textures have **not** been written into a running game yet.
 
 ## First live check: material values
 
