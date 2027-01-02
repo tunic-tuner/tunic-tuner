@@ -1,8 +1,8 @@
 (function(){
   'use strict';
-  /* Live update: picker -> bridge (tools/live_bridge.py, HTTP) -> RetroArch network commands, SoH's Sail remote, a Project64 script or Azahar's RPC server. */
+  /* Live update: picker -> bridge (tools/live_bridge.py, HTTP) -> RetroArch network commands, SoH's Sail remote, a Project64 script, Azahar's RPC server or Lichii's GDB stub. */
   var X=window.TunicExport, on=document.getElementById('liveOn'), st=document.getElementById('liveStatus'), urlEl=document.getElementById('liveUrl'), tgt=document.getElementById('liveTarget');
-  try{ var u=localStorage.getItem('tunicBridge'); if(u) urlEl.value=u; var t0=localStorage.getItem('tunicLiveTarget'); if(t0==='soh'||t0==='retroarch'||t0==='pj64'||t0==='azahar') tgt.value=t0; }catch(e){}
+  try{ var u=localStorage.getItem('tunicBridge'); if(u) urlEl.value=u; var t0=localStorage.getItem('tunicLiveTarget'); if(t0==='soh'||t0==='retroarch'||t0==='pj64'||t0==='azahar'||t0==='lichii') tgt.value=t0; }catch(e){}
   var current=tgt.value;   /* the game Live is connected to, for restoring it after a change */
   var timer=null, pollT=null, inflight=false, pending=false, last=null, THROTTLE=60;
   var refused=null;   /* why the bridge last answered 501 (the game can't take colors), until a send works */
@@ -46,6 +46,7 @@
       if(!on.checked) return;
       if(tgt.value==='azahar') azaharStatus(j);
       else if(tgt.value==='pj64') pj64Status(j);
+      else if(tgt.value==='lichii') lichiiStatus(j);
       else if(tgt.value==='soh'){
         if(j.sail===false){ last=null; say('Bridge has no Sail port (43384 busy?)','bad'); }
         else if(j.soh){ say('Connected to Ship of Harkinian','ok'); if(last!==body()) send(); }
@@ -82,6 +83,24 @@
     else if(j.azahar===undefined) say('This bridge has no Azahar support (update it)','bad');
     else say('Azahar: game not found (RPC server on? game running?)','bad');
   }
+  /* /status: lichii_game = {state: ready | waiting (no Lichii or no game yet) | unsupported, message}, null when
+     the bridge has no game package set. The bridge keeps colors sent while it waits. */
+  function lichiiStatus(j){
+    var game=j.lichii_game, state=game&&game.state;
+    if(state==='ready'||state==='waiting'){
+      var unworn=/Not in memory yet[^.]*\./.exec(game.message);
+      if(refused) say(refused,'bad');
+      else if(state==='ready') say('Lichii: connected.'+(unworn?' '+unworn[0]:''),'ok');
+      else if(/^Lichii connected/.test(game.message)) say('Lichii: connected, waiting for the game to load','bad');
+      else say('Lichii: not found (GDB stub on? game running?)','bad');
+      if(last!==body()) send();
+      return;
+    }
+    last=null; refused=null;
+    if(state==='unsupported') say('Lichii: '+game.message,'bad');
+    else if(game===undefined) say('This bridge has no Lichii support (update it)','bad');
+    else say('Lichii is off in the bridge: set your Remake package (.nup) in its settings, then restart it','bad');
+  }
   /* /status: pj64 = the script running in Project64 is connected to the bridge */
   function pj64Status(j){
     if(j.pj64){
@@ -93,7 +112,7 @@
     if(j.pj64===undefined) say('This bridge has no Project64 support (update it)','bad');
     else say('Project64 not found (in 4.x: Debugger > Scripts, run tunic-bridge.js)','bad');
   }
-  /* SoH, Project64 and Azahar can put the game's own colors back; RetroArch can't */
+  /* SoH, Project64, Azahar and Lichii can put the game's own colors back; RetroArch can't */
   function restore(target){
     if(target==='retroarch') return Promise.resolve(null);
     seq++;
@@ -110,7 +129,9 @@
     on.checked=false; stop(); say('Restoring…');
     var mine=run;
     restore(tgt.value).then(function(err){
-      if(mine===run&&!on.checked) say(err||"Off. The game's own colors are back",err?'bad':'');
+      /* Lichii writes them back after it answered, over a few seconds */
+      var done=current==='lichii'?"Off. Putting the game's own colors back":"Off. The game's own colors are back";
+      if(mine===run&&!on.checked) say(err||done,err?'bad':'');
     });
   });
   /* The picker follows the bridge: colors chat chose show up here. Never while the user is changing them. */
