@@ -438,7 +438,17 @@ TABLES = {
     TRIM: table(('sleeve trim', (8, 24)), ('collar', (4, 1)), ('cap trim', (40, 8)), ('hem fringe', (48, 8))),
     GORON_VEST: table(('vest', (0, 64)), ('cap band', (64, 32))),
     INNER: table(('undershirt', (0, 96)), ('leggings', (96, 96))),
+    # the Zora textures, with the real part names ('Mt_Parts_Armor_Adult_Zora_Alb' is one part and needs no table)
+    'Mt_Angin_Armor_Adult_Zora_Alb': table(('sleeves', (0, 64)), ('skirt', (64, 64)), ('cap', (128, 64))),
+    'Mt_Vest_Armor_Adult_Zora_Alb': table(('vest', (0, 64)), ('cap band', (64, 32))),
+    'Mt_Angin_Acs_Armor_Adult_Zora_Alb': table(('cap trim', (8, 24)), ('collar', (4, 1))),
+    'Mt_Inner_Armor_Adult_Zora_Alb': table(('undershirt', (0, 96)), ('leggings', (96, 96))),
+    'Mt_Leater_Upper_Armor_Adult_Zora_Alb': table(('belt', (0, 32)), ('strap', (32, 32)), ('pouch', (64, 32)),
+                                                  ('headband', (96, 16))),
 }
+ZORA_ALL = sorted(n for n in NAMES if TUNIC_OF[n] == 'zora')
+ZORA_PARTS = {part: name for name in ZORA_ALL for part in sorted(remake_parts.texture_parts(name))
+              if part not in remake_parts.GROUPS}
 
 
 def blocks(name, data, part):
@@ -533,6 +543,57 @@ class Parts(Fixture):
         out.apply({'goron': '2860c8'})          # the undershirt goes back to its own linen
         self.assertTrue(wait_for(lambda: self.shows(stub, places, {GORON_VEST: recolored(GORON_VEST, '2860c8')})))
 
+    def test_every_zora_part_has_its_own_color(self):
+        stub = self.stub()
+        places = self.load(stub, ZORA_ALL)
+        out = self.output(stub)
+        self.assertEqual(len(ZORA_PARTS), 14)
+        colors = dict(zip(sorted(ZORA_PARTS), ('c81e1e', 'ffd700', '20c040', '8020c0', 'ffffff', 'ff8000', '00c0c0',
+                                               '000000', 'ff00ff', '808080', '204080', 'c0c040', '40c0c0', 'c04080')))
+        out.apply({}, {'zora': colors})
+        want = {n: painted(n, {p: c for p, c in colors.items() if ZORA_PARTS[p] == n}) for n in ZORA_ALL}
+        self.assertTrue(wait_for(lambda: self.shows(stub, places, want)), out.status())
+        for name in ZORA_ALL:
+            own = {p for p in colors if ZORA_PARTS[p] == name}
+            self.assertNotEqual(want[name], TEXTURES[name], name)
+            if name in TABLES:       # the blocks no part owns are as the game had them
+                owned = {at for p in own for at in remake_parts.part_offsets(name, TEXTURE_OF[name])[p]}
+                rest = [at for at in range(0, len(want[name]), 8) if at not in owned]
+                self.assertTrue(all(want[name][at:at + 8] == TEXTURES[name][at:at + 8] for at in rest), name)
+        # one part alone leaves the rest of its texture, and the other textures, as they were
+        out.apply({}, {'zora': {'belt': 'c81e1e'}})
+        belt = 'Mt_Leater_Upper_Armor_Adult_Zora_Alb'
+        self.assertTrue(wait_for(lambda: self.shows(stub, places, {belt: painted(belt, {'belt': 'c81e1e'})})),
+                        out.status())
+        self.assertEqual(blocks(belt, stub.region(places[belt], 2048), 'strap'), blocks(belt, TEXTURES[belt], 'strap'))
+        # the group name takes the collar and the cap's trim; a part's own name wins over it
+        trim = 'Mt_Angin_Acs_Armor_Adult_Zora_Alb'
+        out.apply({}, {'zora': {'trim': 'c81e1e', 'collar': 'ffd700'}})
+        want = {trim: painted(trim, {'trim': 'c81e1e', 'collar': 'ffd700'})}
+        self.assertTrue(wait_for(lambda: self.shows(stub, places, want)), out.status())
+        self.assertNotEqual(blocks(trim, want[trim], 'cap trim'), blocks(trim, TEXTURES[trim], 'cap trim'))
+        self.assertNotEqual(blocks(trim, want[trim], 'collar'), blocks(trim, painted(trim, {'trim': 'c81e1e'}), 'collar'))
+        out.restore()
+        self.assertTrue(wait_for(lambda: self.shows(stub, places, {})))
+
+    def test_zora_parts_over_a_zora_color_keep_the_color_elsewhere(self):
+        stub = self.stub()
+        places = self.load(stub, ZORA_ALL)
+        out = self.output(stub)
+        out.apply({'zora': 'c81e1e'}, {'zora': {'vest': 'ffd700', 'hem ornaments': '20c040', 'undershirt': 'ffffff'}})
+        vest, hem, inner = 'Mt_Vest_Armor_Adult_Zora_Alb', 'Mt_Parts_Armor_Adult_Zora_Alb', 'Mt_Inner_Armor_Adult_Zora_Alb'
+        want = {n: recolored(n, 'c81e1e') for n in ZORA_ALL if n in li._COLORED}
+        want[vest] = painted(vest, {'vest': 'ffd700'}, 'c81e1e')
+        want[hem] = painted(hem, {'hem ornaments': '20c040'})
+        want[inner] = painted(inner, {'undershirt': 'ffffff'})
+        self.assertTrue(wait_for(lambda: self.shows(stub, places, want)), out.status())
+        self.assertEqual(blocks(inner, want[inner], 'leggings'), blocks(inner, TEXTURES[inner], 'leggings'))
+        out.apply({'zora': 'c81e1e'})         # the parts go, the tunic color stays
+        want = {n: recolored(n, 'c81e1e') for n in ZORA_ALL if n in li._COLORED}
+        self.assertTrue(wait_for(lambda: self.shows(stub, places, want)), out.status())
+        out.restore()
+        self.assertTrue(wait_for(lambda: self.shows(stub, places, {})))
+
     def test_a_small_part_reloaded_or_moved_is_painted_again(self):
         """The collar is one block, between the pieces usually compared."""
         stub = self.stub()
@@ -579,6 +640,15 @@ class Parts(Fixture):
                 WEAVE: recolored(WEAVE, '2860c8')}
         self.assertTrue(wait_for(lambda: self.shows(stub, places, want)), out.status())
         self.assertEqual(post({'parts': {'goron': {'undershirt': '#ffffff'}}})[0], 200)
+        every = {p: '#c81e1e' for p in ZORA_PARTS} | {'trim': '#ffd700'}
+        code, reply = post({'parts': {'zora': every}})
+        self.assertEqual(code, 200, reply)
+        self.assertEqual(set(core.state.snapshot()['parts']['zora']), set(every))
+        for bad in ('sleeve trim', 'earring', 'hem fringe'):
+            code, reply = post({'parts': {'zora': {bad: '#ffffff'}}})
+            self.assertEqual(code, 400, bad)
+            self.assertIn('unknown part of the zora tunic', reply['error'])
+        self.assertEqual(post({'parts': {'zora': {}}})[0], 200)
         for body, text in (({'parts': {'kokiri': {'cape': '#ffffff'}}}, "unknown part of the kokiri tunic: 'cape'"),
                            ({'parts': {'kokiri': {'sleeves': '#ffffff'}}}, 'share one weave'),
                            ({'parts': {'kokiri': {'undershirt': '#ffffff'}}}, 'its parts: cap band'),

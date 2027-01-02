@@ -412,6 +412,47 @@ class RealArmorTests(unittest.TestCase):
                 self.assertLess(moved, 0.01 * (inside + outside), row.name)
 
 
+@unittest.skipUnless(os.path.isfile(REAL) and zstd and shutil.which('node'), 'no game package here (or no zstd/node)')
+class RealZoraPartsTests(unittest.TestCase):
+    """Every part of the Zora tunic, each in its own color at once, on the real textures (level 0, decoded before
+    and after): no pixel outside the parts moves, and each part's pixels do."""
+
+    COLORS = ('c81e1e', 'ffd700', '20c040', '8020c0', 'ffffff', 'ff8000')
+
+    def test_each_part_turns_and_nothing_else_does(self):
+        from bridge import remake_parts
+        textures = remake_pkg.read_tunic_textures(REAL, 'zora', 'adult')
+        seen = set()
+        for row in remake_pkg.TUNIC_TEXTURES[('zora', 'adult')]:
+            t = textures[row.name]
+            offsets = remake_parts.part_offsets(row.name, t)
+            self.assertTrue(offsets, row.name)
+            plan = rr.prepare(t.data, t.format, 'zora', parts=offsets, colored=row.colored)
+            colors = {part: self.COLORS[i % len(self.COLORS)] for i, part in enumerate(sorted(offsets))}
+            new = plan.recolor(colors)
+            size = t.mips[0].size                    # level 0 comes first in the data
+            owner = {at: part for part, found in offsets.items() for at in found}
+            old, bad_old = astc_decode(t.data[:size], t.block_width, t.block_height)
+            now, bad_now = astc_decode(new[:size], t.block_width, t.block_height)
+            self.assertEqual(bad_old, bad_now, row.name)
+            outside = {}
+            moved = {part: 0 for part in offsets}
+            for i, (a_block, b_block) in enumerate(zip(old, now)):
+                part = owner.get(i * 16)
+                count = sum(max(abs(x - y) for x, y in zip(a[:3], b[:3])) > 24 for a, b in zip(a_block, b_block))
+                if part is None:
+                    outside[i] = count
+                else:
+                    moved[part] += count
+            print('  %-40s moved %s; outside %d' % (row.name, moved, sum(outside.values())))
+            self.assertEqual(sum(outside.values()), 0, row.name)
+            for part, count in moved.items():
+                self.assertGreater(count, 0, '%s of %s did not change' % (part, row.name))
+                seen.add(part)
+        self.assertEqual(seen, {'sleeves', 'skirt', 'cap', 'vest', 'cap band', 'collar', 'cap trim', 'undershirt',
+                                'leggings', 'belt', 'headband', 'pouch', 'strap', 'hem ornaments'})
+
+
 class InputTests(unittest.TestCase):
     def test_formats(self):
         self.assertEqual([rr.format_name(f) for f in (0x1a06, 0x1c06, 0x2e06, 0x3a01, 'bc3')],
