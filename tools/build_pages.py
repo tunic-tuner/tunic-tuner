@@ -18,9 +18,10 @@ import sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 # What index.html loads. The .glb models are embedded in app3d.js (CHILD_GLB_B64 etc.),
-# so the object_link_*.glb files are not needed by the page and are not published.
+# and the Remake armor in armor_remake.js, so the object_link_*.glb files are not needed by the page and are not
+# published.
 FILES = ['index.html', 'picker.css', 'picker.js', 'export_ui.js', 'live_ui.js', 'apply_ui.js',
-         'app3d.js', 'chat.js', 'chat_logic.js', 'cosmetics.js']
+         'app3d.js', 'armor_remake.js', 'chat.js', 'chat_logic.js', 'cosmetics.js']
 DIRS = ['vendor']
 
 MAX_FILE = 20 * 1024 * 1024    # app3d.js is ~13 MiB because it embeds the models

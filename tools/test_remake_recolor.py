@@ -436,6 +436,11 @@ class InputTests(unittest.TestCase):
         self.assertIn('const TINT_REMAKE = { ref: %d, contrast: %s, wool: %s };' % (rr.REF, rr.CONTRAST, rr.WOOL), source)
         self.assertIn('((c.g - c.r) / gm + 0.14) / 0.07, ((c.g - c.b) / gm - 0.04) / 0.1', source)
         self.assertIn('(l + (B - l) * k) * 0.92', source)
+        # the Goron and Zora armor: same levels and tests in the picker
+        self.assertIn("red: { channel: 'r', ref: %d," % rr.GORON_REF, source)
+        self.assertIn("blue: { channel: 'b', ref: %d," % rr.ZORA_REF, source)
+        self.assertIn('(chroma / max(c.r, 1.0) - 0.36) / 0.1, (0.22 - hue) / 0.1), (hue + 0.35) / 0.1', source)
+        self.assertIn('(chroma / max(c.b, 1.0) - 0.15) / 0.1, (hue + 0.85) / 0.2), (0.5 - hue) / 0.2', source)
 
 
 if __name__ == '__main__':

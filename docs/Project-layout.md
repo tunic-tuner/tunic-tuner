@@ -6,6 +6,7 @@
 - `object_link_child.glb` / `object_link_boy.glb` — baked static meshes with original textures embedded (mirrored inside app3d.js as base64)
 - `object_link_child_3ds.glb` / `object_link_boy_3ds.glb` — the OoT3D models (built by `tools/convert_3ds.cjs`), also mirrored in app3d.js as base64 and tinted via `TUNIC_MATS_3DS`
 - `object_link_child_remake.glb` / `object_link_boy_remake.glb` — the Switch 2 remake models (built from your own NUP Explorer export and game package: run `tools/extract_remake_maps.cjs`, then `tools/convert_remake.cjs`; usage is at the top of each file), mirrored in app3d.js as base64 and tinted via `TUNIC_MATS_REMAKE`
+- `object_link_boy_remake_goron.glb` / `object_link_boy_remake_zora.glb` — adult Link's Remake Goron and Zora armor (armor only, placed like the adult model; same two scripts), mirrored as base64 in `armor_remake.js`, which `app3d.js` loads with the Remake models
 - `vendor/` — three.module.js + GLTFLoader/OrbitControls, vendored with relative imports (no importmap)
 - `Dockerfile` / `docker-compose.yml` / `.dockerignore` — non-root nginx-unprivileged (pinned alpine) image serving only the runtime files on port 8080; compose maps host 8812 -> 8080 with a healthcheck
 - `mods/oot3d/` — the optional [tunic mod](../mods/oot3d/README.md) for Ocarina of Time 3D: C source, build script and the built patches

@@ -19,7 +19,7 @@ Endpoints that fail the test (skin, leather, metal, trim, the reserved zero padd
 ASTC, BC1, BC3 = 'astc', 'bc1', 'bc3'
 # the picker's TINT_REMAKE: how bright a texture pixel shows the picked color, and the wool muting
 REF, CONTRAST, WOOL = 125.0, 1.5, 0.3
-# The picker draws no Goron or Zora model, so their reference levels are chosen here: scaled from REF
+# The Goron and Zora reference levels (app3d.js REMAKE_MASKS uses the same ones): scaled from REF
 # by how much brighter their main cloth is than the Kokiri's (median dominant channel 82 green, 94 red,
 # 146 blue), so a picked color comes out about as bright on all three tunics. Contrast and wool are shared.
 GORON_REF, ZORA_REF = 145.0, 220.0
