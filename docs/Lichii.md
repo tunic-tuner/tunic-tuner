@@ -85,9 +85,9 @@ Writing during the load itself was tried, but one search of memory takes too lon
 ## What a real `lichii` output still needs
 
 1. **Child Link.** His tunic textures have not been seen in memory: no child save was available (see [the measurements](#measured-live)). The output looks for them, untested against the game.
-2. **A recolor that keeps detail.** [Done](#recoloring-the-textures-bridgeremake_recolorpy) and [seen in the running game](#checked-live) for the Kokiri tunic, from the textures [`bridge/remake_pkg.py`](#reading-the-textures-bridgeremake_pkgpy) reads from the player's own game package (the bridge cannot ship them).
+2. **A recolor that keeps detail.** [Done](#recoloring-the-textures-bridgeremake_recolorpy) for all three tunics, and [seen in the running game](#checked-live) for the Kokiri one, from the textures [`bridge/remake_pkg.py`](#reading-the-textures-bridgeremake_pkgpy) reads from the player's own game package (the bridge cannot ship them).
 3. **Speed.** The Kokiri set is about 1.5 MB per copy and writes run at about 1.1 MB/s; with two copies a change takes about 3 s. Larger or pipelined write packets are untried.
-4. **Also open:** Zora, a recolor for the Goron tunic (the recolorer only takes green), and whether a save load or a restart keeps written textures (expect to write again after either).
+4. **Also open:** the Goron and Zora tunics in the output (it writes only the Kokiri one; their recolor has only been checked on the package's textures), and whether a save load or a restart keeps written textures (expect to write again after either).
 
 ## Reading the textures: `bridge/remake_pkg.py`
 
@@ -135,7 +135,7 @@ vest.mips                                      # per level: offset, size, width,
 | Zora, adult | `Mt_Parts_Armor_Adult_Zora_Alb` | `Mt_Parts` | ASTC 8x6 | 512² | 125,952 | no |
 
 - `Angin_Tile_A_Alb` is the cloth weave of both child and adult Link, so recoloring it changes both.
-- Goron and Zora are adult armor models. Their other textures are leather, linen and ornaments in other colors; whether to recolor them is the recolor's choice.
+- Goron and Zora are adult armor models. A recolor rewrites only their "yes" textures: the Goron's red cloth (`Angin`, `Vest`) and the Zora's blue (`Angin`, `Vest`, `Angin_Acs`). The rest are the undershirt, leather, metal and ornaments, which keep their colors like Link's belts and white undershirt do.
 - Only adult Link's Kokiri and Goron textures have been seen in memory ([live check](#texture-memory-second-live-check), [locator](#measured-live)). Child Link's and Zora's have not.
 
 ## Finding the textures: `bridge/remake_locate.py`
@@ -190,11 +190,11 @@ Tests: [tools/test_remake_locate.py](../tools/test_remake_locate.py), against a 
 
 ## Recoloring the textures: `bridge/remake_recolor.py`
 
-Nothing is decoded to pixels and encoded again. Each 16-byte block (8 for BC1) keeps its layout and its per-pixel weights, which hold the weave and stitching; only its **endpoint colors** are rewritten with the picker's Remake tint (`TINT_REMAKE`: the same green test, brightness curve and wool muting). Output has the input's size, blocks are independent (the block-linear order in memory does not matter) and it needs only Python's standard library. [The output](#the-bridge-output-bridgelichiipy) calls it.
+Nothing is decoded to pixels and encoded again. Each 16-byte block (8 for BC1) keeps its layout and its per-pixel weights, which hold the weave and stitching; only its **endpoint colors** are rewritten with the picker's Remake tint (`TINT_REMAKE`: its brightness curve and wool muting, and for the Kokiri tunic its green test). Output has the input's size, blocks are independent (the block-linear order in memory does not matter) and it needs only Python's standard library. [The output](#the-bridge-output-bridgelichiipy) calls it, for the Kokiri tunic.
 
 ```python
 from bridge import remake_recolor as rr
-plan = rr.prepare(vest.data, vest.format)   # 'ASTC', 'BC1', 'BC3' or the BNTX format code; once per texture
+plan = rr.prepare(vest.data, vest.format, 'kokiri')   # or 'goron', 'zora'; 'ASTC', 'BC1', 'BC3' or a BNTX format code
 new = plan.recolor('1e691b')      # once per color change; plan.stats counts the blocks
 ```
 
@@ -205,12 +205,24 @@ new = plan.recolor('1e691b')      # once per color change; plan.stats counts the
 | ASTC, any 2D block size | The endpoint colors, parsed per the [Khronos spec](https://registry.khronos.org/DataFormat/specs/1.3/dataformat.1.3.html#ASTC) and re-quantized to the block's own range (color modes 6, 8, 9, 10, 12 and 13, 1-4 partitions, dual plane). Void-extent blocks are recolored directly. Alpha is kept. |
 
 - **Order of the two ends (ASTC).** Several color modes can only say "the second end is brighter" (the other order means something else). If the tint reverses that, every weight in the block is replaced by 64 minus itself and the ends are swapped, which decodes the same. With several partitions one may still not fit: its two ends are pulled together.
-- **Fallbacks, counted in `stats`.** A block whose recolored ends still miss badly (for example green and brown at once in mode 6) becomes one color, the average (`flat`). Gray modes (0, 1, 4, 5) are never tunic green and are left as they are. Reserved or HDR blocks are left as they are (`unreadable`); in the real textures every one of these is all zeros, the padding of the memory layout.
-- **Which textures.** Only the albedo textures of the materials the picker tints: the Kokiri rows of [`remake_pkg.TUNIC_TEXTURES`](#which-textures-are-the-tunic). Others contain khaki that the green test also takes: the adult's white undershirt (`Mt_Inner_Player_Adult_Alb`) would turn red.
+- **Fallbacks, counted in `stats`.** A block whose recolored ends still miss badly (for example green and brown at once in mode 6) becomes one color, the average (`flat`). Gray modes (0, 1, 4, 5) are never tunic colored and are left as they are. Reserved or HDR blocks are left as they are (`unreadable`); in the real textures every one of these is all zeros, the padding of the memory layout.
+- **Which textures.** Only the rows of [`remake_pkg.TUNIC_TEXTURES`](#which-textures-are-the-tunic) marked "yes", each with its own tunic's test. Others hold look-alike colors: the adult's white undershirt (`Mt_Inner_Player_Adult_Alb`) is khaki that the green test takes, and the Goron leather has reddish browns.
 - **Shared textures.** `Angin_Tile_A_Alb` (sleeves, skirt, hat) is a plain tiling weave, but the package's models also use it for **Mido** (`Npc_Kokiri_MC_Mido`), a Kokiri **bed** (`Obj_Kokiri_Bed_A_01`) and the Op/Dark variants of Link. Writing it recolors those too.
-- **Goron and Zora tunics are not covered.** The test is for green; their armor textures are red and blue and would need their own test.
+### The color tests
+
+Which pixels are the tunic's cloth depends on the tunic (`remake_recolor.TESTS`). Each test fades in at its edges.
+
+| Tunic | Takes | Leaves | Brightness reference |
+| --- | --- | --- | --- |
+| Kokiri | The picker's green test | Skin, leather, metal | 125 (`TINT_REMAKE.ref`), on the green channel |
+| Goron | Red: hue about -17..+11 degrees, saturation at least 0.4 | The tan flame-edged trim (hue 40), leather (hue 20-30), the gray-mauve stone plates (saturation 0.2) | 145, on the red channel |
+| Zora | Blue: hue about 195..265 degrees, saturation at least 0.2 | Anything that is not blue | 220, on the blue channel |
+
+The picker draws no Goron or Zora model, so their brightness is chosen here: the same curve (contrast 1.5, wool muting 0.3) with the reference scaled by how much brighter their main cloth is than the Kokiri's (median 82 green, 94 red, 146 blue on the textures). **A picked color comes out about as bright on all three tunics as on the Kokiri one in the picker.** So the Zora tunic, whose own blue is light, usually gets darker than it looks in the game. `GORON_REF` and `ZORA_REF` are the two numbers to change if it should not.
 
 ### Checked on the real textures
+
+#### Kokiri
 
 Local only, 2027-01-01: the textures were read from the package, recolored (`c81e1e`, `2860c8`, `e8e8e8`, `399c21`), and decoded next to the originals with `tools/astc.cjs` and a BC decoder. Compared with the picker's tint applied to each pixel of the decoded original:
 
@@ -231,6 +243,22 @@ Local only, 2027-01-01: the textures were read from the package, recolored (`c81
 About 0.3 s of computing per color change for the adult and 0.4 s for the child, before writing. Of the adult vest's 49,376 blocks, 49,156 were recolored and 220 were zero padding; 334 had their weights mirrored.
 
 The recolored textures were later written into the running game by [the output](#checked-live).
+
+#### Goron and Zora
+
+Local only: every mip level of the `colored` textures, recolored (Goron in `2860c8`, Zora in `c81e1e`), decoded with `tools/astc.cjs` and compared pixel by pixel with the decoded original. The check is `RealArmorTests` in [tools/test_remake_recolor.py](../tools/test_remake_recolor.py) (about 30 s; skipped without the package). "Tunic pixels" pass the test fully; "others" fail it fully, and count as moved when a channel changed by more than 24 of 255.
+
+| Texture | Tunic pixels off from the per-pixel tint | Other pixels moved | Size, bytes | Parse once | Each color change |
+| --- | --- | --- | --- | --- | --- |
+| `Mt_Angin_Armor_Adult_Goron_Alb` | 1.20 | 0.68% | 486,400 | 0.15 s | 0.21 s |
+| `Mt_Vest_Armor_Adult_Goron_Alb` | 1.01 | 0.22% | 1,051,136 | 0.21 s | 0.20 s |
+| `Mt_Angin_Armor_Adult_Zora_Alb` | 0.74 | 0% | 1,051,136 | 0.37 s | 0.30 s |
+| `Mt_Vest_Armor_Adult_Zora_Alb` | 1.17 | 0.19% | 486,400 | 0.22 s | 0.22 s |
+| `Mt_Angin_Acs_Armor_Adult_Zora_Alb` | 0.45 | 0% | 167,936 | 0.04 s | 0.03 s |
+
+- The moved Goron pixels are where red cloth meets the tan trim or the stone: one block's two colors blend across the edge, so changing the red end shifts the pixels between.
+- No block became flat.
+- The Zora textures have not been seen in the running game, and neither tunic's recolor has been written into it.
 
 ## First live check: material values
 
