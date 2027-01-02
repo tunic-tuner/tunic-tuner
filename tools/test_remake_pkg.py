@@ -241,20 +241,38 @@ class RealPackageTests(unittest.TestCase):
 
 
 class OutfitParts(unittest.TestCase):
-    # not seen to change anything in the running game (docs/Lichii.md)
-    UNSEEN = {'Angin_Tile_A_Dark_Alb', 'Mt_PantsParts_Player_Child_Alb', 'Mt_Inner_Armor_Adult_Zora_Alb'}
+    # not seen to change anything in the running game (docs/Lichii.md): tunic tables, then OUTFIT_TEXTURES
+    UNSEEN = set()
+    OUTFIT_UNSEEN = {'Mt_Feather_Player_Child_Alb', 'Mt_Glove_Player_Adult_Alb', 'Mt_Beads_B_Armor_Adult_Goron_Alb',
+                     'Mt_Feather_Armor_Adult_Zora_Alb'}
 
-    def test_parts_are_known_names_and_only_the_unseen_have_none(self):
-        for key, rows in pkg.TUNIC_TEXTURES.items():
+    def _check(self, table, unseen):
+        for key, rows in table.items():
             for row in rows:
                 self.assertEqual(set(row.parts) - set(pkg.PARTS), set(), row.name)
                 self.assertEqual(len(row.parts), len(set(row.parts)), row.name)
-                self.assertEqual(not row.parts, row.name in self.UNSEEN, '%s %s' % (key, row.name))
+                self.assertTrue(row.name.endswith('_Alb'), row.name)
+                self.assertEqual(not row.parts, row.name in unseen, '%s %s' % (key, row.name))
+
+    def test_parts_are_known_names_and_only_the_unseen_have_none(self):
+        self._check(pkg.TUNIC_TEXTURES, self.UNSEEN)
+        self._check(pkg.OUTFIT_TEXTURES, self.OUTFIT_UNSEEN)
 
     def test_every_tunic_has_a_vest_and_sleeves(self):
         for key, rows in pkg.TUNIC_TEXTURES.items():
             parts = {p for row in rows for p in row.parts}
             self.assertTrue({'vest', 'sleeves', 'skirt', 'cap'} <= parts, key)
+
+    def test_outfit_is_never_tunic_colored_and_never_repeats_a_tunic_texture(self):
+        tunic = {row.name for rows in pkg.TUNIC_TEXTURES.values() for row in rows}
+        seen = set()
+        for key, rows in pkg.OUTFIT_TEXTURES.items():
+            self.assertIn(key[1], ('child', 'adult'))
+            self.assertTrue(key in pkg.TUNIC_TEXTURES or key[0] == 'equipment', key)
+            for row in rows:
+                self.assertFalse(row.colored, row.name)
+                self.assertNotIn(row.name, tunic | seen)
+                seen.add(row.name)
 
 
 if __name__ == '__main__':
