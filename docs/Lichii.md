@@ -415,6 +415,38 @@ Local only: every mip level of the `colored` textures, recolored (Goron in `2860
 - No block became flat.
 - Both recolors were later [written into the running game](#checked-live-goron-and-zora).
 
+### Coloring parts separately: `bridge/remake_parts.py`
+
+Several textures paint more than one part of the outfit ([Outfit parts](#outfit-parts)). For those that are one picture per model, the parts sit in different places on the picture, so writing only a part's compressed blocks colors it alone:
+
+```python
+from bridge import remake_parts, remake_recolor as rr
+parts = remake_parts.part_offsets(name, texture)       # {part: [byte offsets]}, all mip levels
+plan = rr.prepare(texture.data, texture.format, 'kokiri', parts=parts, colored=True)
+new = plan.recolor({'vest': 'c81e1e', 'trim': 'ffd700'})
+```
+
+Blocks of the parts you do not name keep their original bytes. A name a texture does not have is ignored (pass the same dictionary to every texture); a name no texture has is an error. `trim` stands for `sleeve trim`, `collar`, `cap trim` and `hem fringe`, and a part's own name wins over it. The Lichii output does not use this yet.
+
+| Texture | Parts |
+| --- | --- |
+| `Mt_Vest_Player_Child_Alb`, `Mt_Vest_Player_Adult_Alb`, `Mt_Vest_Armor_Adult_Goron_Alb`, `Mt_Vest_Armor_Adult_Zora_Alb` | `vest`, `cap band` |
+| `Mt_Cloth_Parts_Player_Child_Alb`, `Mt_Angin_Acs_Player_Adult_Alb` | `sleeve trim`, `collar`, `cap trim`, `hem fringe` |
+| `Mt_Angin_Acs_Armor_Adult_Zora_Alb` | `collar`, `cap trim` |
+| `Mt_Angin_Armor_Adult_Goron_Alb`, `Mt_Angin_Armor_Adult_Zora_Alb` | `sleeves`, `skirt` (with the shirt under the vest), `cap` |
+| `Mt_Inner_Armor_Adult_Goron_Alb`, `Mt_Inner_Armor_Adult_Zora_Alb` | `undershirt`, `leggings` |
+| `Mt_Leater_Upper_Armor_Adult_Goron_Alb`, `Mt_Leater_Upper_Armor_Adult_Zora_Alb` | `belt`, `strap`, `pouch`, `headband` |
+| `Mt_HoodAcs_Armor_Adult_Goron_Alb` | `earring`, `buckle` |
+| `Mt_Parts_Armor_Adult_Zora_Alb` | `hem ornaments` (the whole texture) |
+
+- **What cannot be split.** `Angin_Tile_A_Alb` (the Kokiri sleeves, skirt and cap, child and adult) is a small weave that the meshes repeat many times: all three use the same blocks, so they can only be one color. Giving them their own colors would take the game's meshes or materials changed, which a texture write cannot do.
+- **Which color a part takes.** On a texture painted in the tunic's color (`colored`), the [tunic's color test](#the-color-tests) still applies inside the part, so leather, stone plates and tan flame trim stay. On the others (undershirt, leather, hood ornaments, Zora hem) the whole part takes the color, as bright as the part's middle pixel is. ASTC blocks stored as gray only (much of the linen) are rewritten as RGB blocks with the same weights; the few whose weights leave no room for a color become a single color.
+- **Where the tables come from.** [tools/make_remake_regions.py](../tools/make_remake_regions.py) groups the triangles of the picker's Remake models (`object_link_*_remake*.glb`, which keep the game's material names) into connected pieces, names each by material and place on the body, and rasterizes its UVs onto the texture. [bridge/remake_regions.py](../bridge/remake_regions.py) keeps only which level-0 block belongs to which part, as run lengths (about 60 KB, no pixel data). The package is read just for each texture's size and format: `python3 tools/make_remake_regions.py <game.nup>` (about 4 s).
+- **Why a shipped table.** Working it out at run time would need the model files inside the bridge app (about 15 MB) or a mesh reader for the game's own model format.
+- **Smaller mips** take the part that covers most of each block. At level 0 almost every block belongs to one part: at most 49 blocks of a texture (the adult's trim, of about 27,600) hold texels of two, and such a block takes the color of the part with the most in it. Only the Goron vest and hood textures have parts that overlap at all (19 texels each).
+- **Tests:** [tools/test_remake_parts.py](../tools/test_remake_parts.py), on a made-up mesh and texture. With the package on the PC it also checks the shipped table against the generator and each texture's recolor, and `REMAKE_PARTS_OUT=<folder>` saves a picture of each mask (game data: keep it out of the repo).
+- **Not checked in the running game.** Which block paints which part was checked offline, by drawing the recolored textures on the models.
+
 ### First live check: material values
 
 #### The game boots with the monitor on
