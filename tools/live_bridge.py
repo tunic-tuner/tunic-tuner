@@ -21,14 +21,19 @@ Project64 4.x (Windows): the bridge also LISTENS on 127.0.0.1:8815 (--pj64-port)
 mods/project64/tunic-bridge.js, run inside Project64 (Debugger > Scripts), is a TCP client that connects there and
 writes the colors into Ocarina of Time NTSC-U 1.2. Lines like `set kokiri d01818` (see bridge/outputs.py, Pj64).
 
+Lichii (OoT Remake, Switch 2 emulator): with --remake-nup (your own game package) the bridge connects to
+Lichii's GDB stub (--lichii, default 127.0.0.1:6543; in Lichii: Emulation > Configure > Debugging) and
+recolors Link's Kokiri tunic. With the stub on, the game waits at boot until the bridge connects. Lichii's
+stub listens on your whole network with no password: only use it on a network you trust.
+
 HTTP API (CORS only for pages served from localhost / 127.0.0.1):
-  GET  /status   -> {"bridge": true, "retroarch": true|false, "soh": true|false, "azahar": true|false, "pj64": true|false, "info": "GET_STATUS PLAYING ...",
+  GET  /status   -> {"bridge": true, "retroarch": true|false, "soh": true|false, "azahar": true|false, "pj64": true|false, "lichii": true|false, "info": "GET_STATUS PLAYING ...",
                     "retroarch_game": {"state": "ready"|"unsupported"|"waiting"|"no_answer", "version": "ntsc-1.2", "message": ...}}
   POST /colors   -> body {"kokiri":"#rrggbb","goron":"#rrggbb","zora":"#rrggbb"}  (any subset)
-                    ?target=retroarch (default), ?target=soh, ?target=pj64 or ?target=azahar
+                    ?target=retroarch (default), ?target=soh, ?target=pj64, ?target=azahar or ?target=lichii
                     (501: retroarch, unsupported game version; azahar, not OoT3D Europe or USA)
-  POST /restore?target=soh|azahar|pj64 -> the game's own tunic colors again
-  GET  /state    -> {"target": "retroarch"|"soh"|"azahar"|"pj64"|null, "colors": {"kokiri": "#rrggbb", ...}}  (last colors applied)
+  POST /restore?target=soh|azahar|pj64|lichii -> the game's own tunic colors again
+  GET  /state    -> {"target": "retroarch"|"soh"|"azahar"|"pj64"|"lichii"|null, "colors": {"kokiri": "#rrggbb", ...}}  (last colors applied)
 
 Twitch chat (!tunic commands; sign-in and routes in the README's "Twitch chat" section):
   GET  /twitch/status, POST /twitch/login|logout|connect|disconnect, GET|PUT /chat/config, GET /chat/recent
@@ -42,8 +47,10 @@ import argparse, getpass, os, sys
 from http.server import ThreadingHTTPServer
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))   # repo root, for bridge/
+from app import settings   # noqa: E402 (the same checks as the app's settings)
 from bridge import AZAHAR_PORT, BASE, PJ64_PORT, SAIL_PORT, TUNICS, Azahar, Core, Pj64, RetroArch, Sail, TwitchService, clean_channel, clean_origin, make_handler, origins_from_env   # noqa: E402 (BASE, TUNICS: tests)
 from bridge.services import build_services   # noqa: E402
+from bridge.lichii import LICHII_PORT, WARNING as LICHII_WARNING   # noqa: E402
 from bridge.stream_tips import TipTokenStore   # noqa: E402
 from bridge.twitch_auth import CLIENT_ID, default_config_dir   # noqa: E402
 
@@ -56,6 +63,10 @@ def build_parser():
     p.add_argument('--azahar', default='127.0.0.1:%d' % AZAHAR_PORT, help='Azahar RPC server host:port (default %(default)s)')
     p.add_argument('--sail-port', type=int, default=SAIL_PORT, help='TCP port Ship of Harkinian connects to (default 43384; 0 = off)')
     p.add_argument('--pj64-port', type=int, default=PJ64_PORT, help='TCP port the Project64 script connects to (default %(default)s; 0 = off)')
+    p.add_argument('--lichii', default='127.0.0.1:%d' % LICHII_PORT,
+                   help="Lichii GDB stub host:port (default %%(default)s; port 0 = off). %s" % LICHII_WARNING)
+    p.add_argument('--remake-nup', default='', metavar='PATH',
+                   help='your own OoT Remake package (.nup); needed for Lichii, and turns that output on')
     p.add_argument('--allow-origin', action='append', default=[], metavar='ORIGIN',
                    help='also accept this page origin, exactly, e.g. https://localhost:8443 (repeatable; https only; '
                         'the hosted picker https://tunic-tuner.github.io is always accepted). Also: TUNIC_BRIDGE_ORIGINS, comma separated')
@@ -93,7 +104,14 @@ def main():
         origins = [clean_origin(o) for o in a.allow_origin] + origins_from_env()
     except ValueError as e:
         p.error(str(e))
-    svc = build_services(a.retroarch, a.azahar, a.bind, a.sail_port, a.pj64_port, channel, a.twitch_client_id, a.config_dir)
+    for key, value in (('lichii', a.lichii), ('remake_nup', a.remake_nup)):
+        why = settings.problem(key, value)
+        if why:
+            p.error('--%s %s' % (key.replace('_', '-'), why))
+    if a.remake_nup and not os.path.isfile(a.remake_nup):
+        p.error('--remake-nup: no such file')
+    svc = build_services(a.retroarch, a.azahar, a.bind, a.sail_port, a.pj64_port, channel, a.twitch_client_id, a.config_dir,
+                         lichii=a.lichii, remake_nup=a.remake_nup)
     for line in svc.warnings:
         print(line, file=sys.stderr)
     ra, twitch = svc.ra, svc.twitch
@@ -111,6 +129,9 @@ def main():
         srv.serve_forever()
     except KeyboardInterrupt:
         pass
+    finally:
+        if svc.lichii:
+            svc.lichii.close()       # writes the game's own textures back
 
 
 if __name__ == '__main__':

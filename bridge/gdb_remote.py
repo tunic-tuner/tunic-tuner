@@ -1,6 +1,6 @@
 """A small GDB remote-protocol client for Lichii's GDB stub (see docs/Lichii.md).
 
-Groundwork only: nothing in the bridge uses it yet. It connects, negotiates no-ack mode when the stub
+Used by bridge/lichii.py and bridge/remake_locate.py. It connects, negotiates no-ack mode when the stub
 offers it, resumes the game (connecting pauses it), and reads/writes guest memory with `m` / `M`.
 """
 import re

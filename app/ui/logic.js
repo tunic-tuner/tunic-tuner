@@ -32,6 +32,17 @@
       if (pj === null) errors.pj64_port = 'Enter a whole number from 0 to 65535 (0 = off).';
       else values.pj64_port = pj;
     }
+    if ('lichii' in form) {
+      var lich = String(form.lichii).trim(), lm = /^([^:\s](?:[^:]*[^:\s])?):(\d+)$/.exec(lich);
+      if (!lm || Number(lm[2]) > 65535) errors.lichii = 'Enter host:port, like 127.0.0.1:6543 (port 0 = off).';
+      else values.lichii = lich;
+    }
+    if ('remake_nup' in form) {
+      // "Copy as path" in Windows Explorer wraps the path in quotes
+      var nup = String(form.remake_nup).trim().replace(/^"(.*)"$/, '$1');
+      if (nup && !(/\.nup$/i.test(nup) && /^([A-Za-z]:[\\/]|\/|\\\\)/.test(nup))) errors.remake_nup = 'Enter the full path of your .nup file, or leave it empty.';
+      else values.remake_nup = nup;
+    }
     if ('bind' in form) {
       var bind = String(form.bind).trim();
       if (bind.toLowerCase() === 'localhost') bind = '127.0.0.1';
@@ -72,6 +83,13 @@
       if (pj64Port === 0) return view('bad', 'Project64 is off', 'Set a Project64 port other than 0 that is free, then restart Tunic Bridge.');
       if (status.pj64) return view('ok', 'Project64 connected', '');
       return view('wait', 'Project64 not found', 'In Project64 4.x open Debugger > Scripts and run tunic-bridge.js.');
+    }
+    if (target === 'lichii') {
+      var lich = status.lichii_game;
+      if (!lich) return view('bad', 'Lichii is off', 'Set your Remake package (.nup) and a Lichii port other than 0, then restart Tunic Bridge.');
+      if (lich.state === 'unsupported') return view('bad', 'Game not supported', lich.message);
+      if (lich.state === 'ready') return view('ok', 'Lichii connected', lich.message);
+      return view('wait', 'Lichii not found', lich.message);
     }
     if (target === 'azahar') {
       var game = status.azahar && status.azahar_game;
