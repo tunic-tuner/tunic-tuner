@@ -23,12 +23,20 @@ A bridge on the same PC still connects: Windows Firewall does not filter `127.0.
 
 ## Setup
 
-1. **Turn on the stub.** In Lichii: **Emulation → Configure → Debugging → Enable GDB Stub**, port `6543`. Or, with Lichii closed (it rewrites the file on exit), set this in `%APPDATA%\lichii\config\qt-config.ini`:
+1. **Turn on the stub, in the config file.** Build 457 does not show this option in its settings (the checkbox and the port box are hidden, Advanced view included), so don't look for it there.
+   1. Close Lichii completely. It rewrites `qt-config.ini` when it exits, so edits made while it runs are lost.
+   2. Back up `%APPDATA%\lichii\config\qt-config.ini`.
+   3. Open it and set these lines (change the existing lines; if they are missing, add them):
 
-   ```ini
-   use_gdbstub\default=false
-   use_gdbstub=true
-   ```
+      ```ini
+      use_gdbstub\default=false
+      use_gdbstub=true
+      ```
+
+      The port is `gdbstub_port` and defaults to `6543`. If yours differs, set `gdbstub_port\default=false` and `gdbstub_port=6543`.
+   4. Start Lichii.
+
+   To turn it off again, close Lichii and set `use_gdbstub=false`.
 
 2. **Give the bridge your game package.** In the Tunic Bridge app's settings page set **OoT Remake package** to the full path of your `.nup`, leave **Lichii address** at `127.0.0.1:6543`, save, then quit the app and open it again. Command line: `python tools/live_bridge.py --remake-nup "C:\path\to\game.nup"` (`--lichii host:port` changes the address; port `0` turns it off).
 3. **Start the bridge, then the game.** With the stub on, **the game waits at boot until the bridge connects**: a black screen means the bridge is not running or not set up.
@@ -565,7 +573,7 @@ The load address of `main` changes on every launch (seen: `0x80404000`, `0x8077f
 
 Read from the source of `build-457` (`src/core/debugger/`):
 
-- **Enable it** in *Emulation → Configure → Debugging*, or in `%APPDATA%\lichii\config\qt-config.ini` with Lichii closed (Lichii rewrites the file on exit):
+- **Enable it** in `%APPDATA%\lichii\config\qt-config.ini` with Lichii closed (Lichii rewrites the file on exit). Build 457 hides the checkbox and the port box in its settings, so the file is the only way ([Setup](#setup) has the steps):
 
   ```ini
   use_gdbstub\default=false
