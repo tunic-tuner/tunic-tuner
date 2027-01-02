@@ -28,5 +28,6 @@ These pages live in the repo's [`docs/`](https://github.com/tunic-tuner/tunic-tu
 - [Local development](Local-development.md): prerequisites, running from source, tests, the 3D models, security checks
 - [Testing the hosted picker](Testing-hosted.md): build the Pages site, test it over https locally
 - [Project layout](Project-layout.md): what each file and folder is
+- [Lichii mods (research)](Lichii-mods.md): can the Remake colors be an offline Lichii mod? What the Mod Store and the mod formats allow
 - [Lichii research notes](Lichii.md#research-notes): which texture paints which part of the Remake's outfit, and what undoes a write
 - Branching rules for changes: [AGENTS.md](../AGENTS.md). Security reports and the threat model: [SECURITY.md](../SECURITY.md)
